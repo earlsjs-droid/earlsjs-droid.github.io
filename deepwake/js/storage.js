@@ -5,6 +5,7 @@
 const KEY = 'deepwake.v1';
 const QUALITIES = ['auto', 'low', 'med', 'high'];
 const DIFFICULTIES = ['easy', 'normal', 'hard'];
+const CAM_MODES = ['chase', 'near', 'cockpit'];
 
 const isNum = (x) => typeof x === 'number' && Number.isFinite(x);
 const clamp = (x, a, b) => (x < a ? a : x > b ? b : x);
@@ -18,6 +19,8 @@ function defaultSettings() {
     quality: 'auto', difficulty: 'normal', music: 0.7, sfx: 0.9,
     reduceMotion: prefersReducedMotion(), invertY: false, touchSize: 1, showFps: false,
     lastTrack: 0,                     // UI convenience: last selected circuit index
+    camMode: 'chase',                 // camera.js: 'chase' | 'near' | 'cockpit'
+    hints: 0,                         // number of races that already showed the first-time control hint
   };
 }
 
@@ -34,6 +37,8 @@ function sanitizeSettings(src, base) {
   if (isNum(src.touchSize)) s.touchSize = clamp(src.touchSize, 0.6, 1.6);
   if (typeof src.showFps === 'boolean') s.showFps = src.showFps;
   if (isNum(src.lastTrack)) s.lastTrack = clamp(Math.floor(src.lastTrack), 0, 99);
+  if (CAM_MODES.includes(src.camMode)) s.camMode = src.camMode;
+  if (isNum(src.hints)) s.hints = clamp(Math.floor(src.hints), 0, 99);
   return s;
 }
 

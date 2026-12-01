@@ -12,10 +12,8 @@
 // Files: flora_geo.js (geometry kit) · flora_parts.js (coral/kelp/rock/glow variants) · flora_wreck.js (ships/debris)
 //        · flora_place.js (placement engine + clearance) · flora_compose.js (per-section composition).
 import * as THREE from 'three';
-import { mulberry32, hashString } from './config.js';
-import { makePalette, variantDefs } from './flora_parts.js';
-import { makeNoise3 } from './flora_geo.js';
-import { generate } from './flora_compose.js';
+import { variantDefs } from './flora_parts.js';
+import { getFloraPlan } from './flora_plan.js';
 
 const CHUNK = 120;
 const KEEP = [0.42, 0.7, 0.92];            // instance thinning per quality (rank < KEEP keeps; "major" pieces always stay)
@@ -81,82 +79,35 @@ function makeMaterials(uw, biome, env) {
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// variant bounds (clearance cells)
-// ---------------------------------------------------------------------------------------------------------------
-function computeBounds(gb) {
-  const p = gb.p, n = p.length / 3;
-  let x0 = Infinity, y0 = Infinity, z0 = Infinity, x1 = -Infinity, y1 = -Infinity, z1 = -Infinity;
-  for (let i = 0; i < n; i++) {
-    const x = p[i * 3], y = p[i * 3 + 1], z = p[i * 3 + 2];
-    if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; if (z < z0) z0 = z; if (z > z1) z1 = z;
-  }
-  if (!(n > 0)) { x0 = y0 = z0 = -0.5; x1 = y1 = z1 = 0.5; }
-  const ex = x1 - x0, ey = y1 - y0, ez = z1 - z0, mx = Math.max(ex, ey, ez, 0.01);
-  const cs = mx / 4;
-  const map = new Map();
-  for (let i = 0; i < n; i++) {
-    const x = p[i * 3], y = p[i * 3 + 1], z = p[i * 3 + 2];
-    const key = Math.min(3, Math.floor((x - x0) / cs)) * 10000 + Math.min(3, Math.floor((y - y0) / cs)) * 100 + Math.min(3, Math.floor((z - z0) / cs));
-    let c = map.get(key);
-    if (!c) { c = [x, y, z, x, y, z]; map.set(key, c); }
-    else { if (x < c[0]) c[0] = x; if (y < c[1]) c[1] = y; if (z < c[2]) c[2] = z; if (x > c[3]) c[3] = x; if (y > c[4]) c[4] = y; if (z > c[5]) c[5] = z; }
-  }
-  const cells = [];
-  for (const c of map.values()) cells.push((c[0] + c[3]) / 2, (c[1] + c[4]) / 2, (c[2] + c[5]) / 2, Math.max(0.05, (c[3] - c[0]) / 2), Math.max(0.05, (c[4] - c[1]) / 2), Math.max(0.05, (c[5] - c[2]) / 2));
-  return {
-    bound: [(x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2, Math.max(0.05, ex / 2), Math.max(0.05, ey / 2), Math.max(0.05, ez / 2)],
-    cells: new Float32Array(cells), size: [ex, ey, ez], len: Math.max(ex, ez),
-  };
-}
-
-// ---------------------------------------------------------------------------------------------------------------
 // createFlora
 // ---------------------------------------------------------------------------------------------------------------
 export function createFlora(ctx) {
   const { scene, track, biome, uw } = ctx;
   const L = track.length;
   let quality = ctx.quality === 0 || ctx.quality === 1 ? ctx.quality : 2;
-  const seed = ((ctx.rng ? Math.floor(ctx.rng() * 0x7fffffff) : 0) ^ (((ctx.trackDef && ctx.trackDef.seed) || 7) * 2654435761) ^ hashString('flora')) >>> 0;
   const t0 = performance.now();
 
   const group = new THREE.Group();
   group.name = 'flora';
   scene.add(group);
 
-  const F = biome.features || {};
-  const env = {
-    P: makePalette(biome), noise: makeNoise3(seed ^ 0x9e37), biome,
-    d: 1,                                       // geometry detail; placements always use the detailed bounds (world is identical at every quality)
-    glowK: Math.min(1, Math.max(0, (biome.glow ?? 0.1) * 0.9 + (F.glowflora ?? 0) * 0.15)),
-    topAmt: biome.id === 'trench' ? 0.35 : 0.8,
-    dark: Math.min(1, Math.max(0, 1 - ((biome.light && biome.light.sunIntensity) || 2) / 2.6)),   // 0 sunlit .. 1 abyss
-    wrecks: (F.wrecks ?? 0) > 0.05,
-  };
-  env.gain = { rock: 1.2 + 1.2 * env.dark, coral: 0.98 + 0.6 * env.dark, kelp: 1.12 + 0.7 * env.dark };
+  // The placement plan (variants, bounds, instance lists) is shared & memoised (flora_plan.js): fauna and env reuse it for collision-free layout.
+  const plan = getFloraPlan(ctx);
+  const { env, variants } = plan;
+  env.d = quality >= 1 ? 1 : 0;
   const mats = makeMaterials(uw, biome, env);
-
-  // ---- variants -----------------------------------------------------------------------------------------------------
-  let defs = variantDefs(env);
-  const variants = defs.map((d) => ({ key: d.key, mat: d.mat, flat: d.flat, tier: d.tier, like: d.like, col: d.col, sway: d.sway, far: !!d.far, yb: d.yb, yt: d.yt, len: 0, sink: d.sink, def: d }));
   const keyIdx = {};
   variants.forEach((v, i) => { keyIdx[v.key] = i; });
-  let geos = new Array(variants.length).fill(null);
-  function buildVariants(withBounds) {
-    for (let i = 0; i < variants.length; i++) {
-      const gb = defs[i].build();
-      if (withBounds) {
-        const b = computeBounds(gb);
-        Object.assign(variants[i], { bound: b.bound, cells: b.cells, size: b.size, len: defs[i].len || b.len, sink: defs[i].sink });
-      }
-      geos[i] = gb;
-    }
-  }
-  buildVariants(true);
 
-  // ---- placements (deterministic, quality independent) -------------------------------------------------------------
-  const P = generate(ctx, env, variants, seed);
+  // ---- variants -----------------------------------------------------------------------------------------------------
+  let defs = plan.defs;
+  let geos = plan.geos.slice();               // local copy: geometry detail may change with quality, the plan's d=1 geometry stays intact
+  function buildVariants() {
+    for (let i = 0; i < variants.length; i++) geos[i] = defs[i].build();
+  }
+  const P = plan.P;
   const lists = P.lists;
-  if (quality === 0) { env.d = 0; defs = variantDefs(env); buildVariants(false); }   // lighter geometry on phones
+  if (quality === 0) { env.d = 0; defs = variantDefs(env); buildVariants(); }   // lighter geometry on phones
 
   // ---- chunk index ------------------------------------------------------------------------------------------------
   const nChunks = Math.max(1, Math.round(L / CHUNK));
@@ -311,7 +262,7 @@ export function createFlora(ctx) {
       for (const g of geoCache.values()) g.dispose();
       geoCache.clear();
       defs = variantDefs(env);
-      buildVariants(false);      // same variant order/keys; placements and bounds stay valid
+      buildVariants();           // same variant order/keys; placements and bounds stay valid
     }
     prewarm(lastS);              // quality changes are rare: rebuild what is visible right now so nothing blinks out
   }

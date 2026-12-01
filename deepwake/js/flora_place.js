@@ -8,6 +8,50 @@ import { TrackFrame } from './track.js';
 
 const Y = new THREE.Vector3(0, 1, 0);
 
+// ---- start/finish gate keep-out (guides_gate.js: frame ring R0+1.5, pylons at +-(Rg+2.6) down to the seabed, crown banner above) -------------------
+// A list of spheres [x,y,z,r] approximating the gate structure plus a bounding sphere; flora never grows into it.
+function buildGateKeepOut(track, terrain) {
+  try {
+    const R0 = track.radiusAt(0), Rg = R0 + 1.5, tf = track.frameAt(0);
+    const M = new THREE.Matrix4().makeBasis(tf.right, tf.up, new THREE.Vector3().copy(tf.tangent).negate()).setPosition(tf.pos);
+    const W = (x, y, z) => new THREE.Vector3(x, y, z).applyMatrix4(M);
+    const parts = [];
+    for (let i = 0; i < 40; i++) { const a = (i / 40) * TAU; const p = W(Math.cos(a) * Rg, Math.sin(a) * Rg, 0); parts.push(p.x, p.y, p.z, 2.6); }
+    const crownY = Rg + 4.2, crownW = Math.min(30, Rg * 1.45);
+    for (let x = -crownW / 2 - 2; x <= crownW / 2 + 2; x += 3) { const p = W(x, crownY, 0); parts.push(p.x, p.y, p.z, 5.4); }
+    const topY = Rg * 0.35;
+    let low = tf.pos.y;
+    for (const sx of [-1, 1]) {
+      const top = W(sx * (Rg + 2.6), topY, 0);
+      let fy = terrain && terrain.floorY ? terrain.floorY(top.x, top.z) + 0.8 : top.y - 30;
+      fy = Math.min(top.y - 8, Math.max(top.y - 55, Number.isFinite(fy) ? fy : top.y - 30));
+      low = Math.min(low, fy);
+      for (let d = 0; d <= top.y - fy + 0.01; d += 2.5) parts.push(top.x, top.y - d, top.z, d > top.y - fy - 7 ? 5.0 : 3.6);
+      for (let t = 0; t <= 1.001; t += 0.25) {
+        const a = W(sx * (Rg + 2.6), topY, 0), b = W(sx * Rg * 0.97, topY * 0.55, 0); a.lerp(b, t); parts.push(a.x, a.y, a.z, 1.9);
+        const a2 = W(sx * (Rg + 2.6), -Rg * 0.22, 0), b2 = W(sx * Rg * 0.8, -Rg * 0.52, 0); a2.lerp(b2, t); parts.push(a2.x, a2.y, a2.z, 1.7);
+      }
+    }
+    const rBound = Math.max(Rg + 12, tf.pos.y - low + 8);
+    return { parts: new Float32Array(parts), cx: tf.pos.x, cy: tf.pos.y - rBound * 0.35, cz: tf.pos.z, r: rBound * 1.5 };
+  } catch (e) { return null; }
+}
+function gateFree(G, V, e, cx, cy, cz, rr, sx, sy, sz) {
+  const dx = cx - G.cx, dy = cy - G.cy, dz = cz - G.cz;
+  if (dx * dx + dy * dy + dz * dz > (G.r + rr) * (G.r + rr)) return true;
+  const P = G.parts, cells = V.cells;
+  for (let i = 0; i < cells.length; i += 6) {
+    const x = cells[i], y = cells[i + 1], z = cells[i + 2];
+    const wx = e[0] * x + e[4] * y + e[8] * z + e[12], wy = e[1] * x + e[5] * y + e[9] * z + e[13], wz = e[2] * x + e[6] * y + e[10] * z + e[14];
+    const r = Math.hypot(cells[i + 3] * sx, cells[i + 4] * sy, cells[i + 5] * sz) * 0.8 + 0.5;
+    for (let j = 0; j < P.length; j += 4) {
+      const ax = wx - P[j], ay = wy - P[j + 1], az = wz - P[j + 2], rs = r + P[j + 3];
+      if (ax * ax + ay * ay + az * az < rs * rs) return false;
+    }
+  }
+  return true;
+}
+
 export class Placer {
   constructor(ctx, env, variants, seed) {
     this.track = ctx.track; this.terrain = ctx.terrain; this.biome = ctx.biome;
@@ -26,6 +70,7 @@ export class Placer {
     this.col = [1, 1, 1];
     this.count = 0; this.rejected = 0; this.shrunk = 0;
     this.keepStats = null;
+    this.gate = buildGateKeepOut(this.track, this.terrain);
   }
 
   // ---- random helpers --------------------------------------------------------------------------------------------
@@ -82,6 +127,7 @@ export class Placer {
     const b = V.bound;
     const cx = e[0] * b[0] + e[4] * b[1] + e[8] * b[2] + e[12], cy = e[1] * b[0] + e[5] * b[1] + e[9] * b[2] + e[13], cz = e[2] * b[0] + e[6] * b[1] + e[10] * b[2] + e[14];
     const rr = Math.hypot(b[3] * sx, b[4] * sy, b[5] * sz);
+    if (this.gate && !gateFree(this.gate, V, e, cx, cy, cz, rr, sx, sy, sz)) return false;
     if (this.clearanceAt(cx, cy, cz, sHint, 70, 3) - rr >= margin) return true;
     const cells = V.cells;
     for (let i = 0; i < cells.length; i += 6) {

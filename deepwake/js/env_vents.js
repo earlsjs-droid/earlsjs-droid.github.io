@@ -3,6 +3,8 @@
 // Placed along 'vents' sections of the track (plus a scatter elsewhere, scaled by biome.features.vents).
 import { clamp, lerp } from './config.js';
 import { TrackFrame } from './track.js';
+import { getFloraPlan } from './flora_plan.js';
+import { getOccupancy } from './flora_occ.js';
 
 const PLUME_COUNT = [14, 26, 40];     // particles per vent by quality
 const MAX_VENTS = 56;
@@ -118,17 +120,39 @@ export function createVents(ctx, shared) {
   for (let i = 0; i < scatter; i++) sList.push(rng() * L);
   const vents = [];
   const fr = new TrackFrame();
-  for (const s of sList) {
+  // Chimney collision spheres (relative to the vent foot, in units of `scale`): broad mound, main stack, tip. A vent must keep clear of the
+  // corridor (it is a solid prop) and of flora (the placement plan is shared with flora.js, so rock towers / ship hulls / coral never overlap it).
+  const CH = [[1.2, 5.6], [4.0, 3.0], [6.4, 1.2]];
+  let occ = null;
+  try { if (terrain && ctx.trackDef) occ = getOccupancy(getFloraPlan(ctx)); } catch (e) { occ = null; }
+  const _pt = new THREE.Vector3(), _pr = { s: 0, u: 0, v: 0, dist: 0 };
+  function ventOk(x, y, z, scale, s) {
+    for (const [hy, rr] of CH) {
+      const r = rr * scale;
+      _pt.set(x, y + hy * scale, z);
+      const pr = track.project(_pt, s, _pr);
+      if (pr.dist - track.radiusAt(pr.s) < r + 1.2) return false;
+      if (occ && occ.penetration(x, y + hy * scale, z, r + 0.5) > 0) return false;
+    }
+    return true;
+  }
+  for (const s0 of sList) {
     if (vents.length >= MAX_VENTS) break;
-    track.frameAt(s, fr);
-    const r = track.radiusAt(s);
-    const side = rng() < 0.5 ? -1 : 1;
-    const off = side * r * (0.2 + 1.5 * rng());
-    const x = fr.pos.x + fr.right.x * off + (rng() - 0.5) * 6, z = fr.pos.z + fr.right.z * off + (rng() - 0.5) * 6;
-    const y = terrain.floorY(x, z);
-    const scale = 0.75 + 0.75 * rng();
-    const H = clamp(fr.pos.y - y + 18 + rng() * 22, 34, 120);
-    vents.push({ s, x, y, z, scale, H, rot: rng() * 6.283 });
+    let placed = null;
+    for (let tr = 0; tr < 18 && !placed; tr++) {
+      const s = tr === 0 ? s0 : s0 + (rng() - 0.5) * (tr < 8 ? 18 : 40);
+      track.frameAt(s, fr);
+      const r = track.radiusAt(s);
+      const side = rng() < 0.5 ? -1 : 1;
+      const off = side * r * (0.2 + 1.5 * rng()) * (tr < 4 ? 1 : 1.1 + 0.05 * tr);   // later tries drift outwards
+      const x = fr.pos.x + fr.right.x * off + (rng() - 0.5) * 6, z = fr.pos.z + fr.right.z * off + (rng() - 0.5) * 6;
+      const y = terrain.floorY(x, z);
+      const scale = (0.75 + 0.75 * rng()) * (tr < 10 ? 1 : 0.8);
+      if (!ventOk(x, y - 0.6, z, scale, s)) continue;
+      const H = clamp(fr.pos.y - y + 18 + rng() * 22, 34, 120);
+      placed = { s, x, y, z, scale, H, rot: rng() * 6.283 };
+    }
+    if (placed) vents.push(placed);
   }
   const nV = vents.length;
   if (nV === 0) {

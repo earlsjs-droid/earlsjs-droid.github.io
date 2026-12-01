@@ -11,6 +11,8 @@ import { clamp, mulberry32 } from './config.js';
 import { TrackFrame } from './track.js';
 import * as geo from './fauna_geo.js';
 import * as sh from './fauna_shader.js';
+import { getFloraPlan } from './flora_plan.js';
+import { getOccupancy } from './flora_occ.js';
 
 const KINDS = ['fish', 'jelly', 'ray', 'turtle', 'shark', 'whale', 'angler', 'squid'];
 // how well each species suits each course section type (rejection-sampling weights 0..1)
@@ -109,6 +111,54 @@ export function createFauna(ctx) {
       out.push(s);
     }
     while (out.length < n) { const s = rng() * L; if (ok(s, minSep * 0.3) || out.length > n * 3) out.push(s); }
+    return out;
+  }
+
+  // ---- flora avoidance ------------------------------------------------------------------------------------------------
+  // The flora placement plan is a pure function of the track (flora_plan.js, memoised), so wildlife can be laid out around it whatever
+  // the creation order is. Animals are tested as spheres swept along their analytic (s,u,v) paths.
+  let occ = null;
+  try { if (ctx.terrain && ctx.trackDef) occ = getOccupancy(getFloraPlan(ctx)); } catch (e) { occ = null; }
+  const _sw = new THREE.Vector3();
+  const BODY_R = { jelly: 1.2, ray: 1.1, turtle: 0.95, shark: 0.65, whale: 0.55, angler: 0.95, squid: 0.8 };
+  /**
+   * Number of swept samples at which any body touches flora (stops counting at `bail`).
+   * p = analytic path {As,Au,Av,w,p1,p2,p3,ratio}; bodies = [{ds,du,dv,r}] offsets (track space) + sphere radius; margin = extra clearance (m).
+   */
+  function sweepBlocked(s0, u0, v0, p, bodies, margin, bail) {
+    if (!occ) return 0;
+    const rMax = bodies.reduce((m, b) => Math.max(m, b.r), 0.5);
+    const len = 2 * Math.PI * Math.sqrt((p.As * p.As + p.Au * p.Au) * 0.5) + 4 * p.Av;
+    const step = Math.max(2.5, rMax * 0.8);
+    const K = Math.abs(p.ratio - 1) < 0.01 ? 2 : 5;                 // revolutions swept (incommensurate axes need several to fill the box)
+    const N = Math.min(420, Math.max(120, Math.ceil(len * K / step)));
+    const period = 2 * Math.PI / Math.max(1e-3, Math.abs(p.w));
+    let hits = 0;
+    for (let pass = 0; pass < 2; pass++) {
+      for (let i = pass === 0 ? 0 : 1; i < N; i += pass === 0 ? 4 : 1) {
+        if (pass === 1 && i % 4 === 0) continue;
+        const t = (i / N) * period * K;
+        const cx = p.As * Math.sin(p.w * t + p.p1), cy = p.Au * Math.sin(p.w * p.ratio * t + p.p2), cz = p.Av * Math.sin(p.w * 1.3 * t + p.p3);
+        for (let b = 0; b < bodies.length; b++) {
+          const o = bodies[b];
+          track.worldPos(s0 + cx + o.ds, u0 + cy + o.du, v0 + cz + o.dv, _sw);
+          if (occ.penetration(_sw.x, _sw.y, _sw.z, o.r + margin) > 0) { if (++hits >= bail) return hits; break; }
+        }
+      }
+    }
+    return hits;
+  }
+  /** bodies for an instance list: up to `maxN` instances (largest offsets first), each possibly with a second sphere (tentacles) */
+  function bodiesFor(kind, inst, n, maxN = 5) {
+    const idx = [];
+    for (let k = 0; k < n; k++) idx.push(k);
+    idx.sort((a, b) => Math.hypot(inst.i1[b * 4], inst.i1[b * 4 + 1], inst.i1[b * 4 + 2]) - Math.hypot(inst.i1[a * 4], inst.i1[a * 4 + 1], inst.i1[a * 4 + 2]));
+    const out = [];
+    for (const k of idx.slice(0, maxN)) {
+      const sc = inst.i0[k * 4 + 3], ds = inst.i1[k * 4], du = inst.i1[k * 4 + 1], dv = inst.i1[k * 4 + 2];
+      out.push({ ds, du, dv, r: (BODY_R[kind] || 1) * sc });
+      if (kind === 'jelly') out.push({ ds, du, dv: dv - 1.7 * sc, r: 1.1 * sc });      // trailing tentacles
+    }
     return out;
   }
 
@@ -231,7 +281,7 @@ export function createFauna(ctx) {
     let ballSeen = false;
     for (let i = 0; i < n; i++) {
       const type = types[i];
-      const s0 = sList[i];
+      let s0 = sList[i];
       const Rm = maxRadius(s0, 110);
       const Rl = track.radiusAt(s0);
       let count, spread, path, u0, v0, ballR = 0, spin = 0;
@@ -256,12 +306,38 @@ export function createFauna(ctx) {
       // keep clear of the seabed & surface: raise the centre when the floor is high
       const hv = (type === 'ball' ? ballR : spread * 0.8) + path.Av;
       const ext = path.As + spread + 8;
-      let guard = 0;
-      while (guard++ < 24) {
-        const fc = floorClearance(s0, ext, u0, Math.abs(path.Au) + spread, v0, hv);
-        const sc = surfaceClearance(s0, ext, u0, Math.abs(path.Au) + spread, v0, hv);
-        if (fc >= 2.5 && sc >= 3) break;
-        if (fc < 2.5) v0 += Math.min(4, 2.5 - fc + 0.5); else v0 -= 2;
+      const lift = (sx, pth, ux, vx) => {
+        let guard = 0;
+        while (guard++ < 24) {
+          const fc = floorClearance(sx, ext, ux, Math.abs(pth.Au) + spread, vx, hv);
+          const sc = surfaceClearance(sx, ext, ux, Math.abs(pth.Au) + spread, vx, hv);
+          if (fc >= 2.5 && sc >= 3) break;
+          if (fc < 2.5) vx += Math.min(4, 2.5 - fc + 0.5); else vx -= 2;
+        }
+        return vx;
+      };
+      v0 = lift(s0, path, u0, v0);
+      // flora avoidance: the school's swept cloud must not pass through rock towers / hulls / coral. Try nearby anchors, keep the least blocked.
+      if (occ) {
+        const bodies = [{ ds: 0, du: 0, dv: 0, r: (type === 'ball' ? ballR * 0.9 : spread * 0.8) + 0.5 }];
+        let best = { s0, u0, v0, path, n: sweepBlocked(s0, u0, v0, path, bodies, 0.3, 60) };
+        for (let c = 0; c < 36 && best.n > 0; c++) {
+          const sJ = (i === 0 ? 25 : 80) * (c < 12 ? 0.4 : 1);
+          const s1 = s0 + R(-sJ, sJ);
+          let u1, v1, pth = path;
+          if (type === 'ball') {
+            const sd = rng() < 0.5 ? -1 : 1, a2 = sd > 0 ? R(-0.3, 0.9) : R(Math.PI - 0.9, Math.PI + 0.3);
+            const rho2 = Math.max(1.0 * Rm + ballR + 10, 1.15 * Rm + 12) + R(0, 30);
+            u1 = Math.cos(a2) * rho2; v1 = Math.sin(a2) * rho2 * 0.6;
+          } else {
+            u1 = u0 * R(0.5, 1.6) + R(-0.2, 0.2) * Rl; v1 = v0 + R(-0.25, 0.25) * Rl;
+            if (type === 'cross') pth = { ...path, Au: path.Au * R(0.72, 1.0) };
+          }
+          v1 = lift(s1, pth, u1, v1);
+          const n1 = sweepBlocked(s1, u1, v1, pth, bodies, 0.3, best.n);
+          if (n1 < best.n) best = { s0: s1, u0: u1, v0: v1, path: pth, n: n1 };
+        }
+        s0 = best.s0; u0 = best.u0; v0 = best.v0; path = best.path;
       }
       const useVariant = type === 'ball' ? 1 : (biome.id === 'shallows' ? (rng() < 0.55 ? 0 : 1) : 1);
       const base = useVariant === 0 ? R(0.6, 0.85) : R(0.56, 0.8);
@@ -310,7 +386,11 @@ export function createFauna(ctx) {
         if (rectRho(u0, size.hu, v0, size.hvLo, size.hvHi) >= factor * Rm) {
           const fc = floorClearance(s0, ext, u0, size.hu, v0, size.hvLo);
           const sc = surfaceClearance(s0, ext, u0, size.hu, v0, size.hvHi);
-          if (fc >= (opts.floor !== undefined ? opts.floor : 2.5) && sc >= 2.5) return { u0, v0 };
+          if (fc >= (opts.floor !== undefined ? opts.floor : 2.5) && sc >= 2.5) {
+            if (!opts.sweep) return { u0, v0 };
+            if (sweepBlocked(s0, u0, v0, opts.sweep.path, opts.sweep.bodies, opts.sweep.margin !== undefined ? opts.sweep.margin : 0.8, 1) === 0) return { u0, v0 };
+            rho += 1.5;         // blocked by flora: step outwards faster
+          }
           if (opts.maxRho && rho > opts.maxRho) break;
         }
         rho += 1.5;
@@ -353,9 +433,6 @@ export function createFauna(ctx) {
       const hu = sizeMax * 1.2 + spreadXZ + Au;
       const hvLo = sizeMax * (variant === 0 ? 2.6 : 3.3) + spreadY + Av, hvHi = sizeMax * 0.9 + spreadY + Av;
       const ext = As + spreadXZ + sizeMax + 6;
-      const pos = placeRetry('jelly', s0, ext, { hu, hvLo, hvHi }, giant ? 1.38 : 1.32, { floor: 1.5 });
-      if (!pos) continue;
-      s0 = pos.s0;
       const cA = colorOf(pickRng(pal.jelly)), cB = colorOf(pickRng(pal.jelly));
       const path = { As, Au, Av, w: R(0.16, 0.26), p1: R(0, 6.28), p2: R(0, 6.28), p3: R(0, 6.28), ratio: 1.3 };
       const inst = makeInst(count, (k) => {
@@ -364,6 +441,9 @@ export function createFauna(ctx) {
         const off = giant ? (k === 0 ? [0, 0, 0] : [R(-8, 8), R(-3, 3), R(-8, 8)]) : [R(-spreadXZ, spreadXZ), R(-spreadY, spreadY), R(-spreadXZ, spreadXZ)];
         return { i0: [R(0, 6.28), R(0, 12), rng(), sc], i1: [off[0], off[1], off[2], rng()], tint: [c[0] * (0.8 + 0.4 * rng()), c[1] * (0.8 + 0.4 * rng()), c[2] * (0.8 + 0.4 * rng())] };
       });
+      const pos = placeRetry('jelly', s0, ext, { hu, hvLo, hvHi }, giant ? 1.38 : 1.32, { floor: 1.5, sweep: { path, bodies: bodiesFor('jelly', inst, count, 7), margin: 0.6 } });
+      if (!pos) continue;
+      s0 = pos.s0;
       addGroup({
         kind: 'jelly', geo: 'jelly' + variant, s0, u0: pos.u0, v0: pos.v0, path, n: count, inst, p2: [0, 0, 0, 0], p3: [0, 0, 0, 0],
         ext, lat: Math.hypot(pos.u0, pos.v0), burst: false, radius: 6, jellyGain: gain * (giant ? 1.15 : 1), giant,
@@ -379,9 +459,6 @@ export function createFauna(ctx) {
     // o: { count, scale:[a,b], As, Au, w, spacing(time lag), hu, hvLo, hvHi, factor, offJitter, angles, maxRho, floor, vBias }
     const ext = o.As + 20;
     const size = { hu: o.hu, hvLo: o.hvLo, hvHi: o.hvHi };
-    const pos = placeRetry(kind, s0In, ext, size, o.factor, { angles: o.angles, maxRho: o.maxRho, floor: o.floor });
-    if (!pos) return null;
-    const s0 = pos.s0;
     const ph = R(0, 6.28);
     const dir = rng() < 0.5 ? 1 : -1;
     const path = { As: o.As, Au: o.Au, Av: o.Av || 2, w: o.w * dir, p1: ph, p2: ph + 1.5708, p3: R(0, 6.28), ratio: 1 };
@@ -392,6 +469,9 @@ export function createFauna(ctx) {
       const c = o.tint ? o.tint(k) : [1, 1, 1];
       return { i0: [R(0, 6.28), lag, rng(), sc], i1: [off[0], off[1], off[2], rng()], tint: c };
     });
+    const pos = placeRetry(kind, s0In, ext, size, o.factor, { angles: o.angles, maxRho: o.maxRho, floor: o.floor, sweep: { path, bodies: bodiesFor(kind, inst, o.count, 4), margin: kind === 'whale' ? 2 : 0.8 } });
+    if (!pos) return null;
+    const s0 = pos.s0;
     return addGroup({
       kind, geo: geoKey, matKind, s0, u0: pos.u0, v0: pos.v0, path, n: o.count, inst, p2: [0, 0, 0, 0],
       ext, lat: Math.hypot(pos.u0, pos.v0), burst: false, radius: 6, minQ: o.minQ !== undefined ? o.minQ : 0,
@@ -467,11 +547,11 @@ export function createFauna(ctx) {
       const scale = R(2.3, 3.3);
       const As = R(4, 8), Au = R(3, 5), Av = R(2, 3.5);
       const size = { hu: scale * 0.9 + Au + 2, hvLo: scale * 0.6 + Av, hvHi: scale * 1.1 + Av };
-      const pos = placeRetry('angler', s0, As + 12, size, 1.3, { floor: 2, angles: [0, Math.PI, 0.5, Math.PI - 0.5, -0.4, Math.PI + 0.4, 0.9, Math.PI - 0.9] });
-      if (!pos) continue;
-      s0 = pos.s0;
       const ph = R(0, 6.28);
       const path = { As, Au, Av, w: R(0.28, 0.4), p1: ph, p2: R(0, 6.28), p3: R(0, 6.28), ratio: 1.2 };
+      const pos = placeRetry('angler', s0, As + 12, size, 1.3, { floor: 2, angles: [0, Math.PI, 0.5, Math.PI - 0.5, -0.4, Math.PI + 0.4, 0.9, Math.PI - 0.9], sweep: { path, bodies: [{ ds: 0, du: 0, dv: 0, r: BODY_R.angler * scale }], margin: 1 } });
+      if (!pos) continue;
+      s0 = pos.s0;
       const inst = makeInst(1, () => ({ i0: [R(0, 6.28), 0, rng(), scale], i1: [0, 0, 0, rng()], tint: [1, 1, 1] }));
       addGroup({
         kind: 'angler', geo: 'angler', matKind: sh.KIND.ANGLER, s0, u0: pos.u0, v0: pos.v0, path, n: 1, inst, p2: [0, 0, 0, 0], p3: [0, 1, 0.3, 0],
@@ -490,9 +570,6 @@ export function createFauna(ctx) {
       const count = Math.round(R(4, 8));
       const spread = 3.2;
       const hu = Au + spread + 3;
-      const pos = placeRetry('squid', s0, As + 12, { hu, hvLo: 6, hvHi: 6 }, 1.35, { angles: [0, Math.PI, 0.5, Math.PI - 0.5, -0.4, Math.PI + 0.4] });
-      if (!pos) continue;
-      s0 = pos.s0;
       const ph = R(0, 6.28);
       const path = { As, Au, Av: 3, w: w * (rng() < 0.5 ? 1 : -1), p1: ph, p2: ph + 1.5708, p3: R(0, 6.28), ratio: 1 };
       const cA = colorOf(P.glowB || '#ff3df0', 1.1), cB = colorOf(P.glowA || '#22f0ff', 1.1);
@@ -500,6 +577,9 @@ export function createFauna(ctx) {
         const c = rng() < 0.5 ? cA : cB;
         return { i0: [R(0, 6.28), R(0, 2.5), rng(), R(0.95, 1.4)], i1: [R(-spread, spread), R(-spread * 0.5, spread * 0.5), R(-spread, spread), rng()], tint: [c[0], c[1], c[2]] };
       });
+      const pos = placeRetry('squid', s0, As + 12, { hu, hvLo: 6, hvHi: 6 }, 1.35, { angles: [0, Math.PI, 0.5, Math.PI - 0.5, -0.4, Math.PI + 0.4], sweep: { path, bodies: bodiesFor('squid', inst, count, 4), margin: 0.8 } });
+      if (!pos) continue;
+      s0 = pos.s0;
       addGroup({
         kind: 'squid', geo: 'squid', matKind: sh.KIND.SQUID, s0, u0: pos.u0, v0: pos.v0, path, n: count, inst, p2: [spread, 0, 9, 0], p3: [0, 1.6, 0.35, 0.2],
         ext: As + 14, lat: Math.hypot(pos.u0, pos.v0), burst: true, radius: spread + 3, minQ: i < 2 ? 0 : 1, caustics: false,
