@@ -47,7 +47,8 @@ function manta(d) {
       o.L[0] = mx(F(0.1 - c, 0.9), F((a - 0.78) * 3, 1.2), side > 0 ? F(0.11 - ab(x), 0.9) * F(1.3 - c * 3, 1) : 0);
       o.L[1] = mx(trimBelly(ny, 0.05) * (side < 0 ? 1 : 0), side > 0 ? F(c - 0.93, 0.3) : 0);
       o.L[3] = 1;
-      o.E[0] = mx(F((a - 0.9) * 4, 1.2) * (side > 0 ? 1 : 0), side > 0 ? F(0.05 - ab(x - 0) , 0.6) * 0 : 0);
+      o.E[0] = mx(mx(F((a - 0.9) * 4, 1.2) * (side > 0 ? 1 : 0), F(0.03 - c, 0.025) * F(0.9 - a, 0.3)),
+        (side > 0 ? 1 : 0) * F(c - 0.972, 0.02) * F(a - 0.2, 0.2) * F(0.86 - a, 0.15));   // neon leading edge + trailing-edge line + tip lights
       // elevon hinge: trailing 30% outboard
       const w = sstep(0.66, 0.78, c) * sstep(0.34, 0.5, a) * (1 - sstep(0.9, 0.98, a));
       if (w > 0) { o.J[0] = x > 0 ? 1 : 2; o.J[1] = w; o.L[0] = mx(o.L[0], F(c - 0.72, 0.4) * sstep(0.34, 0.5, a) * (1 - sstep(0.9, 0.98, a)) * (side > 0 ? 1 : 0)); }
@@ -60,7 +61,7 @@ function manta(d) {
     paint: (p, nx, ny, nz, o) => {
       o.L[0] = F(0.1 - ab(p[0]), 0.8) * (ny > 0.2 ? 1 : 0);
       o.L[1] = trimBelly(ny, 0.1); o.L[3] = 1;
-      o.E[0] = 0;
+      o.E[0] = F(0.028 - ab(p[0]), 0.02) * (ny > 0.55 ? 1 : 0) * F(p[2] - 0.35, 0.3) * F(1.95 - p[2], 0.2);   // dorsal spine light
     },
   });
   // engine nacelles + nozzles
@@ -144,7 +145,7 @@ function dart(d) {
       o.L[2] = F(0.2 - ab(z - 0.2), 0.3) * F(ab(nx) - 0.7, 0.2);
       o.L[3] = 1;
       o.E[0] = F(0.04 - ab(z + 1.55), 0.1) * F(ab(nx) - 0.55, 0.3) * 0;
-      o.E[1] = F(0.18 - ab(z + 0.55), 0.16) * F(ab(nx) - 0.7, 0.2);
+      o.E[1] = F(0.3 - ab(z + 0.55), 0.2) * F(0.075 - ab(p[1] + 0.0), 0.06) * F(ab(nx) - 0.55, 0.2);   // side intake slits
       o.E[3] = F(-ny - 0.78, 0.15) * F(z + 0.2, 0.8) * F(1.4 - z, 0.8);
     },
   });
@@ -167,7 +168,7 @@ function dart(d) {
       paint: (p, nx, ny, nz, o) => {
         const c = p[3], a = (ab(p[0]) - 0.22) / 0.85;
         o.L[0] = mx(F(0.2 - c, 0.8), F(a - 0.7, 0.6)); o.L[1] = p[4] < 0 ? 0.9 : 0; o.L[3] = 1;
-        o.E[0] = F(a - 0.88, 0.08) * (p[4] > 0 ? 1 : 0);
+        o.E[0] = mx(F(a - 0.88, 0.08) * (p[4] > 0 ? 1 : 0), (p[4] > 0 ? 1 : 0) * F(c - 0.94, 0.04) * F(0.8 - a, 0.2));
         o.J[0] = sx > 0 ? 1 : 2; o.J[1] = 1;
       },
     });
@@ -237,7 +238,7 @@ function hammer(d) {
       o.L[1] = mx(side < 0 ? 0.95 : 0, F(c - 0.9, 0.25));
       o.L[3] = 1;
       o.E[1] = F(0.1 - c, 0.35) * F(0.78 - ab(x), 0.5) * F(ab(x) - 0.22, 0.4);            // glowing intake lip
-      o.E[0] = F(a - 0.9, 0.1) * (side > 0 ? 1 : 0);                                       // eye lights
+      o.E[0] = mx(F(a - 0.9, 0.1) * (side > 0 ? 1 : 0), (side > 0 ? 1 : 0) * F(c - 0.955, 0.025) * F(0.88 - a, 0.15));   // eye lights + trailing-edge line
     },
   });
   // central fuselage + spine
@@ -373,7 +374,7 @@ function shell(d) {
       paint: (p, nx, ny, nz, o) => {
         const c = p[3], a = (ab(p[0]) - 0.62) / 1.5;
         o.L[0] = mx(F(0.14 - c, 0.7), F(a - 0.6, 0.8)); o.L[1] = p[4] < 0 ? 0.9 : 0; o.L[3] = 1;
-        o.E[0] = F(a - 0.88, 0.08) * (p[4] > 0 ? 1 : 0);
+        o.E[0] = mx(F(a - 0.88, 0.08) * (p[4] > 0 ? 1 : 0), (p[4] > 0 ? 1 : 0) * F(c - 0.955, 0.03) * F(0.8 - a, 0.15) * F(a - 0.1, 0.1));
         o.J[0] = sx > 0 ? 1 : 2; o.J[1] = sstep(0.05, 0.4, a);
       },
     });
@@ -436,6 +437,7 @@ function twin(d) {
       o.L[0] = mx(F(0.1 - c, 0.7), F(0.5 - a, 1) * (side > 0 ? 1 : 0) * F(0.3 - ab(x), 1.2));
       o.L[1] = mx(side < 0 ? 0.95 : 0, F(c - 0.9, 0.2)); o.L[3] = 1;
       o.E[1] = F(0.07 - c, 0.2) * F(0.9 - ab(x), 0.4) * F(ab(x) - 0.3, 0.3) * (side > 0 ? 1 : 0);
+      o.E[0] = (side > 0 ? 1 : 0) * F(c - 0.965, 0.022) * F(1.0 - ab(x), 0.15);
     },
   });
   // cockpit pod on the bridge
@@ -484,7 +486,7 @@ function ray(d) {
       o.L[1] = mx(side < 0 ? 0.95 : 0, F(c - 0.92, 0.2));
       o.L[3] = 1;
       o.E[1] = F(0.18 - Math.hypot(ab(x) - 0.55, z + 2.05), 0.55) * (side > 0 ? 1 : 0);   // eye-like intakes
-      o.E[0] = F((a - 0.9) * 4, 1.2) * (side > 0 ? 1 : 0);
+      o.E[0] = mx(mx(F((a - 0.9) * 4, 1.2) * (side > 0 ? 1 : 0), F(0.028 - c, 0.025) * F(0.92 - a, 0.3)), (side > 0 ? 1 : 0) * F(c - 0.972, 0.02) * F(a - 0.12, 0.15) * F(0.84 - a, 0.15));
       const w = sstep(0.42, 0.75, a); if (w > 0) { o.J[0] = x > 0 ? 1 : 2; o.J[1] = w; }
     },
   });

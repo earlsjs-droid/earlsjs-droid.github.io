@@ -32,6 +32,7 @@ export function createCraft(ctx, opts = {}) {
 
   const object3D = new THREE.Group();
   object3D.name = 'craft:' + (opts.name || VARIANT_NAMES[variant]);
+  if (ctx.scene) ctx.scene.add(object3D);   // (re-parenting by the caller is fine)
   const rig = new THREE.Group();                      // local secondary motion lives here
   object3D.add(rig);
   const hullMesh = new THREE.Mesh(pack.hull, hull.material);
@@ -91,7 +92,7 @@ export function createCraft(ctx, opts = {}) {
     pack = acquireVariant(variant, quality);
     hullMesh.geometry = pack.hull; glassMesh.geometry = pack.glass;
     old.release();
-    const cc = quality === 0 ? 0 : 1;
+    const cc = quality === 0 ? 0 : 0.8;
     if (hull.material.clearcoat !== cc) { hull.material.clearcoat = cc; hull.material.needsUpdate = true; }
     exhaust.setQuality(quality);
   }

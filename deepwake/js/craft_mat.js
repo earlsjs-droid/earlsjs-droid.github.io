@@ -10,47 +10,76 @@ const ENV_CACHE = new WeakMap();   // renderer -> Map(biomeId -> { tex, refs })
 
 function hdr(c, k) { return new THREE.Color().setRGB(c.r * k, c.g * k, c.b * k); }
 
+// soft-edged emitter texture (rounded rectangle falloff) so reflections have smooth highlight edges
+let SOFT_TEX = null;
+function softTex() {
+  if (SOFT_TEX) return SOFT_TEX;
+  const n = 64, c = document.createElement('canvas'); c.width = c.height = n;
+  const g = c.getContext('2d'), im = g.createImageData(n, n);
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+    const u = Math.abs((x + 0.5) / n * 2 - 1), v = Math.abs((y + 0.5) / n * 2 - 1);
+    const d = Math.max(u, v) * 0.6 + Math.hypot(u, v) * 0.4;
+    const a = Math.pow(Math.min(1, Math.max(0, (1 - d) / 0.55)), 1.2);
+    const k = Math.round(255 * a), i = (y * n + x) * 4;
+    im.data[i] = im.data[i + 1] = im.data[i + 2] = k; im.data[i + 3] = 255;
+  }
+  g.putImageData(im, 0, 0);
+  SOFT_TEX = new THREE.CanvasTexture(c); SOFT_TEX.colorSpace = THREE.NoColorSpace;
+  return SOFT_TEX;
+}
+
 function buildEnvTexture(renderer, biome) {
   const water = biome.water || {}, L = biome.light || {}, P = biome.palette || {};
   const near = new THREE.Color(water.near || '#36c9d6'), far = new THREE.Color(water.far || '#04263a');
   const sun = new THREE.Color(L.sunColor || '#fff4d6');
-  const sunI = Math.max(0.35, (L.sunIntensity !== undefined ? L.sunIntensity : 2) / 2.2);
+  const sunI = Math.max(0.3, Math.min(1.3, (L.sunIntensity !== undefined ? L.sunIntensity : 2) / 2.2));
   const glowA = new THREE.Color(P.glowA || '#38f2ff'), glowB = new THREE.Color(P.glowB || '#ff3df0');
   const glow = Math.min(1, biome.glow !== undefined ? biome.glow : 0.3);
+  const white = new THREE.Color('#ffffff');
 
-  const top = near.clone().lerp(sun, 0.35).multiplyScalar(0.75 + 0.7 * sunI);
-  const hor = near.clone().lerp(far, 0.4).multiplyScalar(0.5);
-  const bot = far.clone().multiplyScalar(0.16);
+  // gradient "studio": bright rim of the surface overhead, luminous horizon band (what flat wing tops reflect from a chase
+  // camera), dark abyssal floor with a faint coloured bounce
+  // the studio is deliberately only half-tinted by the water so livery colours stay true (yellow must not turn green)
+  const nearN = near.clone().lerp(white, 0.5);
+  const top = nearN.clone().lerp(sun, 0.4).multiplyScalar(0.8 + 0.4 * sunI);
+  const band = nearN.clone().multiplyScalar(0.7 + 0.5 * sunI);
+  const hor = near.clone().lerp(far, 0.45).lerp(white, 0.2).multiplyScalar(0.36);
+  const bot = far.clone().multiplyScalar(0.12).lerp(glowA, 0.05 + 0.1 * glow);
 
   const scene = new THREE.Scene();
   const sky = new THREE.Mesh(
-    new THREE.SphereGeometry(40, 24, 16),
+    new THREE.SphereGeometry(40, 32, 20),
     new THREE.ShaderMaterial({
       side: THREE.BackSide, depthWrite: false,
-      uniforms: { uTop: { value: top }, uHor: { value: hor }, uBot: { value: bot } },
+      uniforms: { uTop: { value: top }, uBand: { value: band }, uHor: { value: hor }, uBot: { value: bot } },
       vertexShader: 'varying vec3 vP; void main(){ vP = position; gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.0); }',
-      fragmentShader: `varying vec3 vP; uniform vec3 uTop, uHor, uBot;
+      fragmentShader: `varying vec3 vP; uniform vec3 uTop, uBand, uHor, uBot;
         void main(){ float y = normalize(vP).y;
-          vec3 c = mix(uBot, uHor, smoothstep(-0.75, 0.02, y));
-          c = mix(c, uTop, smoothstep(0.0, 0.85, y));
+          vec3 c = mix(uBot, uHor, smoothstep(-0.8, -0.02, y));
+          c = mix(c, uBand, smoothstep(-0.02, 0.16, y) * (1.0 - smoothstep(0.16, 0.55, y)));
+          c = mix(c, uTop, smoothstep(0.2, 0.95, y));
           gl_FragColor = vec4(c, 1.0); }`,
     }));
   scene.add(sky);
 
-  const box = (w, h, color, k, pos, look) => {
-    const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ color: hdr(color, k), side: THREE.DoubleSide, toneMapped: false }));
-    m.position.set(pos[0], pos[1], pos[2]); m.lookAt(look[0], look[1], look[2]); scene.add(m);
+  const tex = softTex();
+  const box = (w, h, color, k, pos) => {
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ color: hdr(color, k), map: tex, side: THREE.DoubleSide, toneMapped: false }));
+    m.position.set(pos[0], pos[1], pos[2]); m.lookAt(0, 0, 0); scene.add(m);
   };
-  // overhead sun window (big, bright) + two long strips either side + a rim strip behind: these make the long glossy highlights
-  box(26, 18, sun, 1.8 + 2.4 * sunI, [4, 30, -6], [0, 0, 0]);
-  box(3.4, 30, new THREE.Color('#ffffff').lerp(near, 0.35), 1.5 + 1.2 * sunI, [-24, 8, 4], [0, 0, 0]);
-  box(3.4, 30, new THREE.Color('#ffffff').lerp(near, 0.35), 1.3 + 1.0 * sunI, [24, 6, -6], [0, 0, 0]);
-  box(30, 3.0, glowA.clone().lerp(new THREE.Color('#ffffff'), 0.35), 1.0 + 4.0 * glow, [0, -6, 28], [0, 0, 0]);
-  box(2.6, 22, glowB, 0.6 + 4.0 * glow, [-18, -2, -22], [0, 0, 0]);
-  box(2.6, 22, glowA, 0.6 + 3.5 * glow, [20, -4, -20], [0, 0, 0]);
+  // key: overhead sun window slightly forward-left; two tall strips either side (long highlights down the flanks);
+  // forward horizon bar (flat tops); rear rim strip; coloured side kickers from the biome glow
+  box(15, 11, sun, 1.8 + 1.5 * sunI, [-5, 30, -9]);
+  box(3.0, 34, white.clone().lerp(near, 0.15), 1.5 + 0.9 * sunI, [-26, 6, 3]);
+  box(3.0, 34, white.clone().lerp(near, 0.15), 1.2 + 0.8 * sunI, [26, 6, -4]);
+  box(40, 2.4, white.clone().lerp(near, 0.1), 1.2 + 0.8 * sunI, [0, 5, -30]);
+  box(34, 3.0, glowA.clone().lerp(white, 0.4), 0.9 + 3.6 * glow, [0, 3, 28]);
+  box(2.6, 22, glowB, 0.5 + 3.8 * glow, [-19, -3, -21]);
+  box(2.6, 22, glowA, 0.5 + 3.4 * glow, [21, -4, -19]);
+  box(30, 30, nearN.clone().lerp(sun, 0.2), 0.25 + 0.2 * sunI, [0, -30, 0]);   // soft seabed bounce
 
   const pm = new THREE.PMREMGenerator(renderer);
-  const rt = pm.fromScene(scene, 0.03, 0.1, 100);
+  const rt = pm.fromScene(scene, 0.02, 0.1, 100);
   pm.dispose();
   sky.geometry.dispose(); sky.material.dispose();
   scene.traverse(o => { if (o.isMesh && o !== sky) { o.geometry.dispose(); o.material.dispose(); } });
@@ -124,12 +153,16 @@ uniform vec3 uAccent;
 uniform vec3 uTrim;
 uniform vec3 uGlowCol;
 uniform vec3 uUnderCol;
+uniform float uEmK;
 uniform float uCTime;
 uniform float uBoost;
 uniform float uStun;
 uniform float uScrape;
 uniform float uDraft;
 uniform vec4 uPanel;      // x z-spacing, y z-offset, z |x| seam, w seam half width
+uniform sampler2D uCausTex;
+uniform float uCausK;
+uniform vec3 uSunCol;
 varying vec4 vL;
 varying vec4 vE;
 varying vec3 vObj;
@@ -137,6 +170,27 @@ varying vec3 vObjN;
 float dwCrisp(float f) { float w = fwidth(f) * 0.75 + 1e-4; return smoothstep(0.5 - w, 0.5 + w, f); }
 float dwHash(float n) { return fract(sin(n * 91.345) * 47453.5453); }
 float dwLine(float x, float hw) { float fw = fwidth(x); return 1.0 - smoothstep(hw - fw, hw + fw, abs(x)); }
+`;
+
+// sun dapple: the shared caustic texture sampled in craft-local space (so it flows over the hull instead of strobing at race
+// speed), added as extra diffuse light on up-facing paint, strength from the biome (uUwCaus), fading with depth
+const HULL_FS_CAUS = /* glsl */`
+#include <lights_fragment_end>
+{
+	vec3 cwN = inverseTransformDirection( normal, viewMatrix );
+	float cwUp = clamp( cwN.y * 0.85 + 0.2, 0.0, 1.0 );
+	float cwDepth = max( -vUwWorld.y, 0.0 );
+	float cwK = uCausK * cwUp * exp( -cwDepth * 0.02 );
+	vec2 cp = vObj.xz * vec2( 0.42, 0.36 ) + vec2( vObj.y * 0.35, 0.0 );
+	vec2 cdx = dFdx( cp ), cdy = dFdy( cp );              // derivatives outside the branch (textureGrad is legal inside it)
+	if ( cwK > 0.01 ) {
+		mat2 cR = mat2( 0.8, -0.6, 0.6, 0.8 );
+		vec3 ca = textureGrad( uCausTex, cp + vec2( uCTime * 0.050, uCTime * 0.031 ), cdx, cdy ).rgb;
+		vec3 cb = textureGrad( uCausTex, cR * cp * 1.37 + vec2( -uCTime * 0.043, uCTime * 0.061 ), cR * cdx * 1.37, cR * cdy * 1.37 ).rgb;
+		vec3 cc = pow( sqrt( ca * cb ), vec3( 1.5 ) );
+		reflectedLight.directDiffuse += diffuseColor.rgb * uSunCol * cc * ( 3.1 * cwK );
+	}
+}
 `;
 
 const HULL_FS_BODY = /* glsl */`
@@ -160,8 +214,9 @@ const HULL_FS_BODY = /* glsl */`
 	// ---- emissives (HDR, bloom-friendly) ----
 	float eS = dwCrisp(vE.x), eI = dwCrisp(vE.y), eH = vE.z, eU = dwCrisp(vE.w);
 	float pul = 0.88 + 0.12 * sin(uCTime * 3.0 + vObj.z * 1.4);
-	vec3 em = uGlowCol * eS * (2.6 + 1.8 * uBoost) * pul;
-	em += uUnderCol * eU * (2.3 + 1.4 * uBoost) * (0.82 + 0.18 * sin(uCTime * 2.0 - vObj.z * 2.0));
+	vec3 em = col * 0.05 * (1.0 - mT * 0.7);          // livery never goes dead-dark, even if the scene lights are weak
+	em += uGlowCol * eS * (2.6 + 1.8 * uBoost) * pul * uEmK;
+	em += uUnderCol * eU * (2.3 + 1.4 * uBoost) * (0.82 + 0.18 * sin(uCTime * 2.0 - vObj.z * 2.0)) * uEmK;
 	em += vec3(0.75, 0.95, 1.0) * eI * (0.9 + 2.2 * (0.5 + 0.5 * sin(uCTime * (4.0 + 9.0 * uBoost) + vObj.x * 3.0)));
 	em += mix(uGlowCol, vec3(1.0, 0.92, 0.8), 0.45 + 0.4 * uBoost) * eH * (1.8 + 3.4 * uBoost);
 
@@ -173,15 +228,24 @@ const HULL_FS_BODY = /* glsl */`
 	// scrape: hot orange flicker along the flanks
 	float flank = pow(abs(vObjN.x), 2.0);
 	float sfl = 0.55 + 0.45 * dwHash(floor(uCTime * 34.0) + floor(vObj.z * 2.2));
-	em += vec3(1.0, 0.48, 0.14) * uScrape * flank * sfl * 3.6;
+	em += vec3(1.0, 0.48, 0.14) * uScrape * flank * sfl * 2.4;
 	// draft shimmer + boost rim
 	float fres = pow(1.0 - clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0), 2.0);
 	float band = pow(0.5 + 0.5 * sin(vObj.z * 2.5 - uCTime * 9.0), 3.0);
 	em += vec3(0.5, 0.9, 1.0) * uDraft * fres * (0.4 + 1.3 * band) * 1.7;
-	em += uGlowCol * (uBoost * fres * 1.1 + pow(fres, 2.5) * 0.55);
+	em += uGlowCol * (uBoost * fres * 0.75 + pow(fres, 2.5) * 0.5);
 	totalEmissiveRadiance += em;
 }
 `;
+
+/** Neon strength: lights read as pale smears in bright, sunlit water and need full power in the dark biomes. */
+function neonK(biome) {
+  const w = (biome && biome.water) || {}, L = (biome && biome.light) || {};
+  const c = new THREE.Color(w.near || '#36c9d6');
+  const lum = 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
+  const sun = Math.min(1.3, (L.sunIntensity !== undefined ? L.sunIntensity : 2) / 2.2);
+  return Math.max(0.42, Math.min(1.0, 1.2 - 0.5 * sun - 0.7 * lum));
+}
 
 /**
  * Create the hull material. Returns { material, U } where U are the live uniforms (see below).
@@ -189,7 +253,9 @@ const HULL_FS_BODY = /* glsl */`
  */
 export function createHullMaterial(ctx, o) {
   const color = new THREE.Color(o.color), accent = new THREE.Color(o.accent);
-  const trim = new THREE.Color(0x090c13).lerp(color, 0.1);
+  // keep paint albedo out of the tone-map shoulder (pure white paint would read as an over-exposed smear in sunlit water)
+  for (const c of [color, accent]) { const m = Math.max(c.r, c.g, c.b); if (m > 0.8) c.multiplyScalar(0.8 / m); }
+  const trim = new THREE.Color(0x0d121c).lerp(color, 0.16);
   // glow hue: whichever of accent / body colour is the more vivid, pushed to a bright saturated tone (bloom-friendly)
   const hc = {}, ha = {};
   color.getHSL(hc); accent.getHSL(ha);
@@ -204,13 +270,15 @@ export function createHullMaterial(ctx, o) {
     uCTime: { value: 0 }, uBoost: { value: 0 }, uStun: { value: 0 }, uScrape: { value: 0 }, uDraft: { value: 0 },
     uPanel: { value: new THREE.Vector4(...(o.panel || [0.9, 0.3, 0.45, 0.012])) },
     uMot: { value: new THREE.Vector4(0, 0, 0, 0) },
+    uEmK: { value: neonK(ctx.biome) },
+    uCausTex: { value: null }, uCausK: { value: 0 }, uSunCol: { value: new THREE.Color('#fff4d6') },
     uJP: { value: Array.from({ length: 6 }, () => new THREE.Vector4(0, 0, 0, 0)) },
     uJA: { value: Array.from({ length: 6 }, () => new THREE.Vector3(1, 0, 0)) },
   };
   (o.joints || []).forEach((j, i) => { if (i < 6) { U.uJP.value[i].set(j.pivot[0], j.pivot[1], j.pivot[2], 0); U.uJA.value[i].set(j.axis[0], j.axis[1], j.axis[2]).normalize(); } });
   const mat = new THREE.MeshPhysicalMaterial({
-    color: 0xffffff, metalness: 0.5, roughness: 0.34, envMap: o.envMap || null, envMapIntensity: 1.0,
-    clearcoat: o.quality === 0 ? 0 : 1, clearcoatRoughness: 0.1,
+    color: 0xffffff, metalness: 0.5, roughness: 0.34, envMap: o.envMap || null, envMapIntensity: 0.62,
+    clearcoat: o.quality === 0 ? 0 : 0.8, clearcoatRoughness: 0.12,
   });
   mat.name = 'DeepwakeHull';
   mat.onBeforeCompile = (shader) => {
@@ -221,10 +289,14 @@ export function createHullMaterial(ctx, o) {
       .replace('#include <begin_vertex>', HULL_VS_POS);
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', '#include <common>\n' + HULL_FS_DECL)
-      .replace('#include <emissivemap_fragment>', HULL_FS_BODY);
+      .replace('#include <emissivemap_fragment>', HULL_FS_BODY)
+      .replace('#include <lights_fragment_end>', HULL_FS_CAUS);
   };
-  mat.customProgramCacheKey = () => 'dwHull-v2';
-  if (ctx.uw && ctx.uw.patchMaterial) ctx.uw.patchMaterial(mat, { caustics: true, absorb: true });
+  mat.customProgramCacheKey = () => 'dwHull-v3';
+  if (ctx.uw && ctx.uw.patchMaterial) ctx.uw.patchMaterial(mat, { caustics: true, absorb: false });
+  // share the underwater module's live caustic uniforms (texture, strength, sun colour) by reference
+  const uu = ctx.uw && ctx.uw.state && ctx.uw.state.uniforms;
+  if (uu) { U.uCausTex = uu.uUwCausTex; U.uCausK = uu.uUwCaus; U.uSunCol = uu.uUwSunCol; }
   return { material: mat, U };
 }
 

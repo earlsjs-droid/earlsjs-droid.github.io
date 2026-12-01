@@ -11,24 +11,28 @@ import { lowerBound } from './race_physics.js';
 
 /** the five rivals (racers[1..5]); the player is racers[0] (cyan / white, variant 0). */
 export const RIVALS = [
-  { name: 'RIPTIDE',   color: '#ff3df0', accent: '#ffd0fb', variant: 1, aggression: 0.80, consistency: 0.62, greed: 0.85, lane: 0.30,  laneV: 0.10, pace: 1.000 },
-  { name: 'KRAKEN',    color: '#ffb020', accent: '#fff0c2', variant: 2, aggression: 0.55, consistency: 0.88, greed: 0.60, lane: 0.00,  laneV: 0.00, pace: 1.012 },
-  { name: 'NAUTILUS',  color: '#9dff3a', accent: '#efffc9', variant: 3, aggression: 0.35, consistency: 0.72, greed: 0.50, lane: -0.40, laneV: 0.15, pace: 0.990 },
-  { name: 'BARRACUDA', color: '#9b6bff', accent: '#e0d3ff', variant: 4, aggression: 0.92, consistency: 0.45, greed: 0.95, lane: 0.15,  laneV: -0.20, pace: 1.006 },
-  { name: 'MORAY',     color: '#ff6a55', accent: '#ffd5ce', variant: 5, aggression: 0.50, consistency: 0.66, greed: 0.70, lane: -0.20, laneV: -0.10, pace: 0.996 },
+  { name: 'RIPTIDE',   color: '#ff3df0', accent: '#ffd0fb', variant: 1, aggression: 0.80, consistency: 0.62, greed: 0.85, lane: 0.30,  laneV: 0.10, skill: 0.65 },
+  { name: 'KRAKEN',    color: '#ffb020', accent: '#fff0c2', variant: 2, aggression: 0.55, consistency: 0.88, greed: 0.60, lane: 0.00,  laneV: 0.00, skill: 1.00 },
+  { name: 'NAUTILUS',  color: '#9dff3a', accent: '#efffc9', variant: 3, aggression: 0.35, consistency: 0.72, greed: 0.50, lane: -0.40, laneV: 0.15, skill: 0.00 },
+  { name: 'BARRACUDA', color: '#9b6bff', accent: '#e0d3ff', variant: 4, aggression: 0.92, consistency: 0.45, greed: 0.95, lane: 0.15,  laneV: -0.20, skill: 0.82 },
+  { name: 'MORAY',     color: '#ff6a55', accent: '#ffd5ce', variant: 5, aggression: 0.50, consistency: 0.66, greed: 0.70, lane: -0.20, laneV: -0.10, skill: 0.38 },
 ];
 /** persona used when racers[0] is AI driven (attract mode) */
-export const DEMO_PLAYER = { name: 'YOU', color: '#38f2ff', accent: '#ffffff', variant: 0, aggression: 0.60, consistency: 0.80, greed: 0.75, lane: 0.0, laneV: 0.0, pace: 1.0 };
+export const DEMO_PLAYER = { name: 'YOU', color: '#38f2ff', accent: '#ffffff', variant: 0, aggression: 0.60, consistency: 0.80, greed: 0.75, lane: 0.0, laneV: 0.0, skill: 0.7 };
 
-/** per-difficulty AI skill (pace = fraction of the "player-equivalent" pace; tuned with the headless bot, see tools) */
+/**
+ * per-difficulty AI skill. `pace` = speed factor of the BEST rival (skill 1) relative to the competent-bot pace; the rest of the
+ * field is slower by up to `spread` (persona.skill ranks the rivals), and every rival has a per-race "form" scatter of `form` (1 sigma).
+ * Calibrated headlessly (tools/race/calib.mjs): competent bot wins ~70 % easy / ~40 % normal / ~15 % hard.
+ */
 export const AI_LEVELS = {
-  easy:   { pace: 0.930, rubber: 0.050, wobble: 1.30, ringMiss: 0.26, late: 0.14, margin: 1.1, laneScale: 1.0, greedAdd: -0.10, lapseEvery: 22, lapseSize: 5.0 },
-  normal: { pace: 0.985, rubber: 0.032, wobble: 0.85, ringMiss: 0.13, late: 0.07, margin: 1.5, laneScale: 0.9, greedAdd: 0.0, lapseEvery: 38, lapseSize: 4.2 },
-  hard:   { pace: 1.020, rubber: 0.022, wobble: 0.55, ringMiss: 0.06, late: 0.03, margin: 1.9, laneScale: 0.75, greedAdd: 0.08, lapseEvery: 70, lapseSize: 3.4 },
+  easy:   { pace: 1.006, spread: 0.080, form: 0.012, rubber: 0.050, wobble: 1.30, ringMiss: 0.26, late: 0.14, margin: 1.1, laneScale: 1.0, greedAdd: -0.10, lapseEvery: 22, lapseSize: 5.0, blunder: 0.020 },
+  normal: { pace: 1.010, spread: 0.050, form: 0.010, rubber: 0.032, wobble: 0.85, ringMiss: 0.13, late: 0.07, margin: 1.5, laneScale: 0.9, greedAdd: 0.0, lapseEvery: 38, lapseSize: 4.2, blunder: 0.008 },
+  hard:   { pace: 1.018, spread: 0.030, form: 0.008, rubber: 0.022, wobble: 0.55, ringMiss: 0.06, late: 0.03, margin: 1.9, laneScale: 0.75, greedAdd: 0.08, lapseEvery: 70, lapseSize: 3.4, blunder: 0.002 },
 };
 
 /** harder circuits are harder for humans too: AI pace trim per course star rating (calibrated with the competent bot, see tools) */
-export const STAR_TRIM = [1, 1.0, 0.996, 0.988];
+export const STAR_TRIM = [1, 1.0, 0.994, 0.988];
 const KP = 3.4;                       // 1/s: lateral position gain of the pure pursuit
 const CRAFT_R = GAME.craftRadius;
 const MAX_OBS = 8;
@@ -57,7 +61,7 @@ export class Driver {
     // per-race 'day form': a fixed offset (so the field differs between seeds) plus a slow wave (so the order is not frozen)
     let g = 0; for (let i = 0; i < 6; i++) g += rng(); g = (g - 3) / 0.7071;
     const stars = clamp(Math.round((world.course && world.course.stars) || 2), 1, 3);
-    this.basePace = persona.pace * level.pace * STAR_TRIM[stars] * (1 + 0.009 * g);
+    this.basePace = level.pace * (1 - level.spread * (1 - persona.skill)) * STAR_TRIM[stars] * (1 + level.form * g);
     this.formAmp = 0.008; this.formW = 6.2832 / (28 + 14 * rng()); this.formPh = rng() * 6.28;
     this.passSide = 0; this.passT = 0;
     this.boostOn = false;
@@ -131,7 +135,13 @@ export class Driver {
         let dist = Math.sqrt(dx * dx + dy * dy);
         const need = w.obsR[i] + CRAFT_R * w.T.obstacleScale + margin;
         let pushU = 0, pushV = 0;
-        if (dist < need) {
+        // rare blunder: the driver misjudges this obstacle and flies into it (expected ~1 / 0.4 / 0.1 extra hits per race on easy / normal / hard)
+        const bl = D.blunder * (1.7 - P.consistency) * 16 / Math.max(16, w.nObs);
+        if (bl > 0 && hash01(this.seed + 23, i, Math.floor(os / L)) < bl) {
+          if (dist < 0.05) { dx = 1; dy = 0; dist = 1; }
+          const reach = w.obsR[i] + CRAFT_R * w.T.obstacleScale;
+          pushU = ou + (dx / dist) * reach * 0.45 - this.pu; pushV = ov + (dy / dist) * reach * 0.45 - this.pv;
+        } else if (dist < need) {
           if (dist < 0.05) { const a = this.ph1 + i; dx = Math.cos(a); dy = Math.sin(a); dist = 0.05; }
           let nx = dx / dist, ny = dy / dist;
           // option A: push away from the obstacle; option B: swing round the other side. Take the one that stays inside the corridor.

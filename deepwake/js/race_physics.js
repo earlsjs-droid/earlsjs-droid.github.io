@@ -57,6 +57,7 @@ export const TUNING = {
   wallHard: 1.0,         // hard limit of the craft centre: R - wallHard
   wallPush: 55,          // m/s^2 soft push inward at full strength
   wallDrag: 46,          // m/s^2 of speed lost at full strength
+  wallFloor: 34,         // m/s: the wall alone never slows a craft below this (a pinned player still crawls round, not stalls)
   wallBounce: 0.18,
   scrapeInterval: 0.1,   // s between 'scrape' events per racer (<= 10/s)
   // ---- pickups / hazards ---------------------------------------------------------------------------------------
@@ -395,7 +396,7 @@ function stepRacer(w, r, h) {
       r.du -= nx * damp; r.dv -= ny * damp;
     }
     r.du -= nx * T.wallPush * strength * h; r.dv -= ny * T.wallPush * strength * h;
-    sp -= T.wallDrag * strength * h; if (sp < 5) sp = 5;
+    if (sp > T.wallFloor) { sp -= T.wallDrag * strength * h; if (sp < T.wallFloor) sp = T.wallFloor; }   // scraping bleeds speed, but never to a crawl
     if (rr > rHard) {                                              // hard limit: clamp + bounce
       const vr2 = r.du * nx + r.dv * ny;
       if (vr2 > 0) { impact = vr2 / 16; r.du -= nx * vr2 * (1 + T.wallBounce); r.dv -= ny * vr2 * (1 + T.wallBounce); }

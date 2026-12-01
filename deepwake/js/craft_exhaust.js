@@ -61,11 +61,11 @@ void main() {
 			float t = aA.w;
 			vec3 lp = aA.xyz + ld * (t * len * fl);
 			wc = (uCraftM * vec4(lp, 1.0)).xyz;
-			rad = aC.x * mix(1.2, 0.3, t) * (0.92 + 0.16 * fl) * (1.0 + 0.25 * uFlame.w);
+			rad = aC.x * mix(0.52, 1.05, sqrt(t)) * (0.92 + 0.16 * fl) * (1.0 + 0.25 * uFlame.w);   // diverging plume: tight white core, wide coloured halo
 			halfLen = rad;
 			inten = aD.y * pow(1.0 - t, 1.25) * uFlame.y * fl;
 			float tw = t / mix(0.9, 2.4, whit);
-			col = mix(vec3(1.0, 0.97, 0.92), uAccent * 1.15, smoothstep(0.05, 0.85, tw));
+			col = mix(vec3(1.0, 0.98, 0.94), uAccent * 1.3, smoothstep(0.0, 0.75, tw));
 			wd = mat3(uCraftM) * ld; tt = t;
 		} else if (kind < 2.5) {
 			vec3 lp = aA.xyz + ld * (len * fl * 0.5);
@@ -87,15 +87,32 @@ void main() {
 	vec3 cv = (viewMatrix * vec4(wc, 1.0)).xyz;
 	float dist = length(cv);
 	vec3 dv = mat3(viewMatrix) * wd;
-	float dl2 = length(dv.xy), dl = max(length(dv), 1e-5);
-	vec2 ax = dl2 > 1e-5 ? dv.xy / dl2 : vec2(1.0, 0.0);
-	float vis = dl2 / dl;                                  // 0 head-on .. 1 side-on
-	float along = rad + (halfLen - rad) * vis;
-	if (kind > 1.5 && kind < 2.5) inten *= smoothstep(0.08, 0.5, vis);   // axis streak vanishes head-on (discs take over)
+	// stretched capsule with PERSPECTIVE-correct screen extent: project the two ends of the axis segment (centre +- axis*(halfLen-rad))
+	// onto the image plane, so a wake seen from behind stays one continuous ribbon running towards the vanishing point
+	float segH = max(halfLen - rad, 0.0);
+	vec2 ax = vec2(1.0, 0.0);
+	float along = rad;
+	vec2 mid = cv.xy;
+	if (segH > 1e-4) {
+		vec3 A = cv - dv * segH, B = cv + dv * segH;
+		const float nz = -0.12;
+		if (A.z > nz && B.z > nz) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
+		if (A.z > nz) A = mix(A, B, (nz - A.z) / (B.z - A.z));
+		if (B.z > nz) B = mix(A, B, (nz - A.z) / (B.z - A.z)) ;
+		vec2 pA = A.xy / -A.z, pB = B.xy / -B.z;
+		vec2 dp = pB - pA;
+		float dl = length(dp);
+		float zc = -cv.z;
+		if (dl > 1e-6) ax = dp / dl;
+		along = rad + 0.5 * dl * zc;
+		mid = 0.5 * (pA + pB) * zc;
+	}
+	if (kind > 1.5 && kind < 2.5) inten *= smoothstep(0.1, 1.5, (along - rad) / max(rad, 1e-4));   // axis streak vanishes head-on (discs take over)
 	vec2 perp = vec2(-ax.y, ax.x);
-	cv.xy += ax * corner.x * along + perp * corner.y * rad;
+	cv.xy = mid + ax * corner.x * along + perp * corner.y * rad;
 	float fogF = 1.0 - exp(-uUwDensity * dist);
-	float nearF = smoothstep(0.45, 2.6, dist);
+	// wake puffs fade out close to the camera (a rival's boost wake must not blind the player streaming through it)
+	float nearF = (kind < 0.5 || kind > 3.5) ? smoothstep(1.2, 9.0, dist) : smoothstep(0.45, 2.6, dist);
 	vUv = corner;
 	vP = vec4(kind, tt, along / max(rad, 1e-4), (1.0 - fogF) * nearF);
 	vCol = col * inten;
@@ -250,14 +267,14 @@ export function createExhaust(ctx, o) {
         acc -= emitDt;
         const f = Math.max(0, Math.min(1, 1 - acc / dt));
         const life = 0.5 + 0.5 * bp + 0.12 * spd;
-        const stretch = Math.max(0.25, speedNow * emitDt * 0.62);
+        const stretch = Math.max(0.25, speedNow * emitDt * 0.85);
         for (let n = 0; n < nz.length; n++) {
           tmp.copy(prev[n]).lerp(cur[n], f);
           dirV.copy(cur[n]).sub(prev[n]);
           if (dirV.lengthSq() < 1e-6) dirV.set(0, 0, 1).transformDirection(M); else dirV.normalize();
           const r = nz[n].r;
-          put(tmp.x, tmp.y, tmp.z, clock - acc, dirV.x, dirV.y, dirV.z, 0, r * 1.0, r * (3.3 + 2.8 * bp), 0.55 + 0.95 * bp, life, stretch);
-          if (vaporOn && (vapCtr + n) % 3 === 0) put(tmp.x, tmp.y, tmp.z, clock - acc, dirV.x, dirV.y, dirV.z, 0, r * 2.2, r * (6.0 + 3.5 * bp), 0.10 + 0.14 * bp, life * 1.7, stretch * 1.6);
+          put(tmp.x, tmp.y, tmp.z, clock - acc, dirV.x, dirV.y, dirV.z, 0, r * 1.0, r * (3.0 + 2.0 * bp), 0.5 + 0.8 * bp, life, stretch);
+          if (vaporOn && (vapCtr + n) % 3 === 0) put(tmp.x, tmp.y, tmp.z, clock - acc, dirV.x, dirV.y, dirV.z, 0, r * 2.2, r * (5.5 + 2.6 * bp), 0.09 + 0.12 * bp, life * 1.7, stretch * 1.6);
         }
         vapCtr++;
       }

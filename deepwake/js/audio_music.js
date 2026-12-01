@@ -14,6 +14,9 @@ const MODES = {
 const PCS = { C: 0, 'C#': 1, Db: 1, D: 2, 'D#': 3, Eb: 3, E: 4, F: 5, 'F#': 6, Gb: 6, G: 7, 'G#': 8, Ab: 8, A: 9, 'A#': 10, Bb: 10, B: 11 };
 const MOOD_BY_MODE = { lydian: 'bright', major: 'bright', dorian: 'mystic', phrygian: 'dark', minor: 'dark' };
 const PUMPED = { pad: 1, sub: 0.8, pluck: 0.6, bell: 0.3 };      // relative sidechain depth per layer
+// scheduling look-ahead (s). Long enough to ride out main-thread hitches (shader compiles, GC) without gaps, short enough
+// that intensity-gated note thresholds still react within a beat or two (layer gains themselves react in real time).
+export const LOOKAHEAD = 0.75;
 const LAYERS = ['sub', 'pad', 'pluck', 'bass', 'kick', 'hat', 'clap', 'bell', 'fx'];
 
 // layer level (0..1) as a function of intensity — this is what makes the score "build" as the race heats up
@@ -87,6 +90,7 @@ export function createMusic(rig, def, opts = {}) {
   const seed = (hashString(String((def && def.id) || mood) + '|' + (music.root || 'D') + mode + bpm) ^ Math.imul(((def && def.seed) | 0) || 1, 2654435761)) >>> 0;
   const rng = mulberry32(seed), mrng = mulberry32(seed ^ 0x9e3779b9);
   const sid = rig.nextSession = (rig.nextSession || 0) + 1;
+  rig.key = { pc: rootPc, mode, mood, major: mode === 'lydian' || mode === 'major', sid };      // tonal centre for the SFX (chimes/stingers play in key)
   const nodes = [];
   const N = (n) => { nodes.push(n); return n; };
   const gain = (v) => { const g = N(ctx.createGain()); g.gain.value = v; return g; };
@@ -136,7 +140,7 @@ export function createMusic(rig, def, opts = {}) {
   function chord(idx) {
     let c = chords.get(idx);
     if (c) return c;
-    const prev = idx > 0 ? chord(idx - 1) : null;
+    const prev = idx > 0 ? (chords.get(idx - 1) || (idx < 3 ? chord(idx - 1) : null)) : null;   // no deep recursion after a long mute/stall skip
     const deg = block(Math.floor(idx / 4)).degs[idx % 4];
     const nine = rng() < M.ninth;
     const semis = [deg, deg + 2, deg + 4, deg + 6].concat(nine ? [deg + 8] : []).map(sd);
@@ -344,7 +348,7 @@ export function createMusic(rig, def, opts = {}) {
   }
 
   // ---------------- scheduler -----------------------------------------------------------------------------------
-  let step = 0, curBar = -1, plan = null, chordPlayed = -1, ended = false, endAt = 0;
+  let step = 0, curBar = -1, plan = null, chordPlayed = -1, ended = false, endAt = 0, padUntil = 0;
   const t0 = (hasFinite(opts.startTime) ? opts.startTime : ctx.currentTime) + 0.06;
   let nextT = t0, lastTick = ctx.currentTime;
   const on = (layer, th = 0) => layers[layer].active && I >= th;
@@ -356,7 +360,7 @@ export function createMusic(rig, def, opts = {}) {
     if (cIdx !== chordPlayed) {
       chordPlayed = cIdx;
       const ch = chord(cIdx), remain = ((cIdx + 1) * M.chordBars * 16 - sIdx) * stepDur;
-      padVoice(t, ch, Math.max(remain, 1.2)); subVoice(t, ch, Math.max(remain, 1.2));
+      padVoice(t, ch, Math.max(remain, 1.2)); subVoice(t, ch, Math.max(remain, 1.2)); padUntil = t + Math.max(remain, 1.2);
     }
     const tt = t + ((s & 1) ? M.swing * stepDur : 0);
     const P = plan;
@@ -390,9 +394,9 @@ export function createMusic(rig, def, opts = {}) {
       lastTick = now;
       updateLevels(now);
       if (!offline && nextT < now - 0.06) {                              // timer was throttled (background tab): skip, stay on the grid
-        const miss = Math.ceil((now + 0.03 - nextT) / stepDur); step += miss; nextT = t0 + step * stepDur; chordPlayed = -1;   // re-trigger the current chord
+        const miss = Math.ceil((now + 0.03 - nextT) / stepDur); step += miss; nextT = t0 + step * stepDur; if (now + 0.1 > padUntil) chordPlayed = -1;   // re-trigger the chord only if its pad has ended
       }
-      if (horizon === undefined) horizon = now + 0.4;
+      if (horizon === undefined) horizon = now + LOOKAHEAD;
       let guard = 0;
       while (nextT < horizon && guard++ < 512) { playStep(step, nextT); step++; nextT = t0 + step * stepDur; }
     },
@@ -419,11 +423,13 @@ export function createMusic(rig, def, opts = {}) {
       try { keeper.start(at); keeper.stop(endAt); } catch (e) { api.dispose(); }
     },
     get ended() { return ended; },
+    _debug() { return { chords: chords.size, plans: plans.size, blocks: blocks.length, step }; },
     dispose() {
       ended = true;
       for (const v of Array.from(rig.voices.active)) if (v.owner === sid) v.kill();
       for (const n of nodes) { try { n.disconnect(); } catch (e) { /* ignore */ } }
       nodes.length = 0;
+      if (rig.key && rig.key.sid === sid) rig.key = null;
       if (api.onDispose) api.onDispose(api);
     },
   };

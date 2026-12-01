@@ -34,6 +34,12 @@
   <div id="tableWrap"><table id="results"><thead><tr><th>case</th><th>peak dB</th><th>rms dB</th><th>crest</th><th>DC</th><th>NaN</th><th>clip</th><th>centroid Hz</th><th>low%</th><th>mid%</th><th>high%</th><th>clicks</th><th>maxJump</th><th>tail dB</th><th>loudness/s (dB)</th></tr></thead><tbody></tbody></table></div>
 </div>
 
+<h2>Robustness + theory suites</h2>
+<div class="panel">
+  <div class="row"><button id="runRobust">Run robustness / fuzz / music-theory suites</button><span id="robustStatus" class="note"></span></div>
+  <pre id="robustOut" style="max-height:40vh;overflow:auto;font-size:12px;color:var(--dim)"></pre>
+</div>
+
 <h2>Manual bench</h2>
 <div class="panel">
   <div class="row"><button id="unlock">Enable audio (click first)</button><span id="status">audio: not started</span></div>
@@ -62,13 +68,14 @@
 </div>
 <div class="panel">
   <h2 style="margin-top:0">Sound effects</h2>
-  <div class="row"><label>pan <input id="sPan" type="range" min="-1" max="1" step="0.05" value="0"></label><label>gain <input id="sGain" type="range" min="0" max="2" step="0.05" value="1"></label><label>pitch <input id="sPitch" type="range" min="0.5" max="2.5" step="0.01" value="1"></label><label>ring streak <input id="sStreak" type="number" min="0" max="20" value="0" style="width:56px"></label><button id="ringClimb">ring streak climb</button><button id="countdown">3-2-1-GO</button></div>
+  <div class="row"><label>pan <input id="sPan" type="range" min="-1" max="1" step="0.05" value="0"></label><label>gain <input id="sGain" type="range" min="0" max="2" step="0.05" value="1"></label><label>pitch <input id="sPitch" type="range" min="0.5" max="2.5" step="0.01" value="1"></label><label>ring streak <input id="sStreak" type="number" min="0" max="20" value="0" style="width:56px"></label><button id="ringClimb">ring streak climb</button><button id="countdown">3-2-1-GO</button><button id="pearlRun">pearl run (14)</button></div>
+  <p class="note">Ring, pearl, lap, finalLap, finish, win and lose are tuned to the key of the music that is playing (start a circuit's music first, then compare).</p>
   <div class="grid" id="sfxBtns"></div>
 </div>
 
 <script type="module">
 import { createAudio } from '../js/audio.js';
-import { SFX, TRACK_DEFS, runCase, allSpecs, realtimeSmoke, noAudioContext, interruptedState, cpuCost } from './audio_lib.js';
+import { SFX, TRACK_DEFS, runCase, allSpecs, realtimeSmoke, noAudioContext, interruptedState, cpuCost, theoryReport, apiFuzz, longRun } from './audio_lib.js';
 const $ = (id) => document.getElementById(id);
 
 // ---------------- automated suite ----------------
@@ -98,7 +105,15 @@ $('runAll').onclick = () => run(() => true);
 $('runSfx').onclick = () => run((s) => s.kind === 'sfx');
 $('runMusic').onclick = () => run((s) => s.kind === 'music' || s.kind === 'journey');
 $('runEngine').onclick = () => run((s) => s.kind === 'engine' || s.kind === 'mix' || s.kind === 'storm');
-window.AudioBench = { runCase, allSpecs, run, realtimeSmoke, noAudioContext, interruptedState, cpuCost };
+$('runRobust').onclick = async () => {
+  const outEl = $('robustOut'); outEl.textContent = '';
+  for (const fn of ['noAudioContext', 'interruptedState', 'apiFuzz', 'theoryReport', 'realtimeSmoke', 'cpuCost']) {
+    $('robustStatus').textContent = 'running ' + fn + '...';
+    try { const r = await window.AudioBench[fn](); outEl.textContent += fn + ': ' + JSON.stringify(r) + '\n\n'; } catch (e) { outEl.textContent += fn + ' FAILED: ' + e.message + '\n\n'; }
+  }
+  $('robustStatus').textContent = 'done';
+};
+window.AudioBench = { runCase, allSpecs, run, realtimeSmoke, noAudioContext, interruptedState, cpuCost, theoryReport, apiFuzz, longRun };
 
 // ---------------- manual bench ----------------
 let audio = null, meter = null, rampTimer = 0, sweepTimer = 0, engTimer = 0;
@@ -136,6 +151,7 @@ const sfxOpts = () => ({ pan: +$('sPan').value, gain: +$('sGain').value, pitch: 
 const sb = $('sfxBtns');
 for (const n of SFX) { const b = document.createElement('button'); b.textContent = n; b.onclick = () => { ensure().sfx(n, sfxOpts()); }; sb.appendChild(b); }
 $('ringClimb').onclick = () => { ensure(); for (let i = 0; i < 9; i++) setTimeout(() => audio.sfx('ring', { streak: i, pan: (i - 4) / 6 }), i * 160); };
+$('pearlRun').onclick = () => { ensure(); for (let i = 0; i < 14; i++) setTimeout(() => audio.sfx('pearl', { pan: Math.sin(i) * 0.4 }), i * 85); };
 $('countdown').onclick = () => { ensure(); [0, 1, 2].forEach((i) => setTimeout(() => audio.sfx('countBeep'), i * 1000)); setTimeout(() => audio.sfx('countGo'), 3000); };
 
 window.__ready = true;

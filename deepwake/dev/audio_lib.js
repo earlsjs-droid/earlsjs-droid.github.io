@@ -108,6 +108,24 @@ function fftInPlace(re, im) {
 }
 const db = (x) => (x > 1e-9 ? 20 * Math.log10(x) : -180);
 
+/** ITU-R BS.1770 K-weighted loudness: max momentary (400 ms) and gated integrated, in LUFS (perceptual level, unlike peak/RMS). */
+export function loudness(buf) {
+  const sr = buf.sampleRate, nch = buf.numberOfChannels;
+  const sh = (() => { const f0 = 1681.974450955533, G = 3.999843853973347, Q = 0.7071752369554196, K = Math.tan((Math.PI * f0) / sr), Vh = Math.pow(10, G / 20), Vb = Math.pow(Vh, 0.4996667741545416), a0 = 1 + K / Q + K * K;
+    return { b: [(Vh + (Vb * K) / Q + K * K) / a0, (2 * (K * K - Vh)) / a0, (Vh - (Vb * K) / Q + K * K) / a0], a: [(2 * (K * K - 1)) / a0, (1 - K / Q + K * K) / a0] }; })();
+  const hp = (() => { const f0 = 38.13547087602444, Q = 0.5003270373238773, K = Math.tan((Math.PI * f0) / sr), a0 = 1 + K / Q + K * K; return { b: [1, -2, 1], a: [(2 * (K * K - 1)) / a0, (1 - K / Q + K * K) / a0] }; })();
+  const biq = (x, c) => { const y = new Float64Array(x.length); let x1 = 0, x2 = 0, y1 = 0, y2 = 0; for (let i = 0; i < x.length; i++) { const v = c.b[0] * x[i] + c.b[1] * x1 + c.b[2] * x2 - c.a[0] * y1 - c.a[1] * y2; y[i] = v; x2 = x1; x1 = x[i]; y2 = y1; y1 = v; } return y; };
+  const n = buf.length, sq = new Float64Array(n);
+  for (let c = 0; c < nch; c++) { const d = buf.getChannelData(c), x = new Float64Array(n); for (let i = 0; i < n; i++) x[i] = Number.isFinite(d[i]) ? d[i] : 0; const y = biq(biq(x, sh), hp); for (let i = 0; i < n; i++) sq[i] += y[i] * y[i]; }
+  const win = Math.round(0.4 * sr), hop = Math.round(0.1 * sr), P = new Float64Array(n + 1); for (let i = 0; i < n; i++) P[i + 1] = P[i] + sq[i];
+  const blocks = []; for (let p = 0; p + win <= n; p += hop) blocks.push((P[p + win] - P[p]) / win);
+  const L = (ms) => -0.691 + 10 * Math.log10(ms + 1e-12);
+  const max = blocks.length ? L(Math.max(...blocks)) : -99;
+  const abs = blocks.filter((b) => L(b) > -70); let integ = -99;
+  if (abs.length) { const rel = L(abs.reduce((a, b) => a + b, 0) / abs.length) - 10; const g = abs.filter((b) => L(b) > rel); integ = L(g.reduce((a, b) => a + b, 0) / g.length); }
+  return { lufsM: +max.toFixed(1), lufsI: +integ.toFixed(1) };
+}
+
 export function analyze(buf, { from = 0, to, minAbs = 0.02, ratio = 12 } = {}) {
   const sr = buf.sampleRate, nch = buf.numberOfChannels;
   const chs = []; for (let c = 0; c < nch; c++) chs.push(buf.getChannelData(c));
@@ -162,7 +180,7 @@ export function analyze(buf, { from = 0, to, minAbs = 0.02, ratio = 12 } = {}) {
     dc: +Math.max(...dc.map(Math.abs)).toExponential(1), nan, clips,
     centroid: Math.round(cen / (tot || 1)), low: Math.round((100 * lo) / (tot || 1)), mid: Math.round((100 * mid) / (tot || 1)), high: Math.round((100 * hi) / (tot || 1)),
     clicks: clickList.length, clickList: clickList.slice(0, 6), maxJump: +maxJump.toFixed(3), tailDb: +db(tail).toFixed(1), prof,
-    firstDb: +db(Math.abs(m[0] || 0)).toFixed(1),
+    firstDb: +db(Math.abs(m[0] || 0)).toFixed(1), ...loudness(buf),
   };
 }
 
@@ -327,4 +345,111 @@ export async function cpuCost(dur = 10) {
   for (let i = 0; i < 3; i++) { const r = await renderLive(TRACK_DEFS[i], dur, () => 1); res[`music ${TRACK_DEFS[i].music.mood} I=1 (live scheduling)`] = r.stats.cpu; res[`  maxVoices ${TRACK_DEFS[i].music.mood}`] = r.stats.maxVoices; }
   res.note = `seconds of CPU to render ${dur}s of audio (OfflineAudioContext, this machine; real-time load ~ value/${dur})`;
   return res;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// music-theory check: record every oscillator frequency the music/sfx schedules and verify pitch classes against the
+// scale of the circuit's key (offline, deterministic)
+// ---------------------------------------------------------------------------------------------------------------
+const NOTE = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
+const MODE_IV = { lydian: [0, 2, 4, 6, 7, 9, 11], dorian: [0, 2, 3, 5, 7, 9, 10], phrygian: [0, 1, 3, 5, 7, 8, 10], minor: [0, 2, 3, 5, 7, 8, 10], major: [0, 2, 4, 5, 7, 9, 11] };
+const ROOT_PC = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
+function tapOscillators(ctx) {
+  const log = []; const orig = ctx.createOscillator.bind(ctx);
+  ctx.createOscillator = () => {
+    const o = orig(); const f = o.frequency, sv = f.setValueAtTime.bind(f);
+    const rec = { type: o.type, f: null, t: null, f1: false };
+    f.setValueAtTime = (v, t) => { if (rec.f === null) { rec.f = v; rec.t = t; } return sv(v, t); };
+    const er = f.exponentialRampToValueAtTime.bind(f); f.exponentialRampToValueAtTime = (v, t) => { rec.f1 = true; return er(v, t); };
+    const set = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(f), 'value').set; Object.defineProperty(f, 'value', { get: () => f.defaultValue, set: (v) => { if (rec.f === null) rec.f = v; set.call(f, v); } });
+    log.push(rec); return o;
+  };
+  return log;
+}
+const pcOf = (f) => ((Math.round(69 + 12 * Math.log2(f / 440)) % 12) + 12) % 12;
+export async function theoryReport() {
+  const out = {};
+  for (const def of TRACK_DEFS) {
+    const m = def.music, scale = MODE_IV[m.mode].map((x) => (ROOT_PC[m.root] + x) % 12);
+    const ctx = mk(40), audio = createAudio({ context: ctx }); const log = tapOscillators(ctx);
+    audio.setIntensity(1); audio.startMusic(def, { fade: 0.2 }); audio.pump(40.5);
+    const count = {}; let tot = 0, bad = 0; const badPc = {};
+    for (const r of log) {
+      if (!(r.f > 30 && r.f < 12000) || r.f1) continue;          // glides (kick/noise sweeps) are not pitched notes
+      tot++; const pc = pcOf(r.f); count[NOTE[pc]] = (count[NOTE[pc]] || 0) + 1;
+      if (!scale.includes(pc)) { bad++; badPc[NOTE[pc]] = (badPc[NOTE[pc]] || 0) + 1; }
+    }
+    // sfx in this key (music still running so rig.key is set)
+    const sfxPcs = {}; const names = ['ring', 'pearl', 'lap', 'finalLap', 'finish', 'win', 'lose', 'overtake', 'bump'];
+    for (const n of names) {
+      const before = log.length;
+      if (n === 'ring') for (let i = 0; i < 10; i++) audio.sfx('ring', { time: 1 + i * 0.3, streak: i });
+      else if (n === 'pearl') for (let i = 0; i < 16; i++) audio.sfx('pearl', { time: 1 + i * 0.1 });
+      else audio.sfx(n, { time: 1 });
+      const pcs = []; for (const r of log.slice(before)) if (r.f > 150 && r.f < 8000 && !r.f1 && r.type !== 'sawtooth') pcs.push(pcOf(r.f));
+      const uniq = [...new Set(pcs)].sort((a, b) => a - b);
+      sfxPcs[n] = uniq.map((p) => NOTE[p] + (scale.includes(p) ? '' : '!')).join(' ');
+    }
+    out[def.id] = { key: `${m.root} ${m.mode}`, scale: scale.map((p) => NOTE[p]).join(' '), pitchedOscillators: tot, outOfScale: bad, outOfScalePcs: badPc, histogram: count, sfxPitchClasses: sfxPcs };
+    audio.dispose();
+  }
+  return out;
+}
+
+
+// ---------------------------------------------------------------------------------------------------------------
+// API fuzz: hostile argument types and call orders must never throw (before unlock, after unlock, after dispose)
+// ---------------------------------------------------------------------------------------------------------------
+export async function apiFuzz() {
+  const out = { errors: [], calls: 0 };
+  const weird = [undefined, null, NaN, Infinity, -Infinity, -1, 0, 7, 1e9, 'x', '', {}, [], () => 1, true, { pan: NaN, gain: Infinity, pitch: -3 }, { pan: 'a', gain: null, pitch: 0 }];
+  const fuzzAll = (a, label) => {
+    const run = (name, fn) => { try { fn(); out.calls++; } catch (e) { out.errors.push(`${label}.${name}: ${e && e.message}`); } };
+    for (const w of weird) {
+      run('setVolumes', () => a.setVolumes(w)); run('setVolumes2', () => a.setVolumes({ master: w, music: w, sfx: w }));
+      run('setMuted', () => a.setMuted(w)); run('setIntensity', () => a.setIntensity(w)); run('setMuffle', () => a.setMuffle(w));
+      run('updateEngine', () => a.updateEngine(w)); run('updateEngine2', () => a.updateEngine({ speed01: w, boosting: w, scrape: w, depth01: w }));
+      run('sfx', () => a.sfx(w)); run('sfx2', () => a.sfx('ring', w)); run('sfx3', () => a.sfx(w, w));
+      run('startMusic', () => a.startMusic(w)); run('startMusic2', () => a.startMusic({ music: w })); run('startMusic3', () => a.startMusic({ id: w, music: { bpm: w, root: w, mode: w, mood: w } }));
+      run('startMusic4', () => a.startMusic(TRACK_DEFS[0], w)); run('stopMusic', () => a.stopMusic(w)); run('stopEngine', () => a.stopEngine(w));
+    }
+    for (const n of SFX) { run('sfx:' + n, () => a.sfx(n, { pan: 5, gain: 9, pitch: 100 })); run('sfxneg:' + n, () => a.sfx(n, { pan: -5, gain: -1, pitch: -1 })); }
+    for (let i = 0; i < 3; i++) { run('startEngine', () => a.startEngine()); run('startMusic', () => a.startMusic(TRACK_DEFS[i % 3])); run('stopMusic', () => a.stopMusic(0)); run('stopEngine', () => a.stopEngine(0)); run('suspend', () => a.suspend()); run('resume', () => a.resume()); }
+    run('dispose', () => a.dispose()); run('dispose2', () => a.dispose());
+  };
+  try {
+    const a = createAudio({ autoUnlock: false });
+    fuzzAll(a, 'pre-unlock');                                           // none of this may start a context
+    out.ctxBeforeUnlock = !!a.context;
+    const b = createAudio({ autoUnlock: false });
+    await b.unlock(); b.startMusic(TRACK_DEFS[1]); b.startEngine();
+    fuzzAll(b, 'post-unlock'); out.stateAfterDispose = b.state;
+    fuzzAll(b, 'post-dispose');
+    const c = createAudio({ autoUnlock: false }); await c.unlock(); await c.unlock(); await Promise.all([c.unlock(), c.unlock()]);
+    c.suspend(); c.suspend(); c.resume(); c.resume(); await c.unlock(); c.dispose(); out.unlockAfterDispose = await c.unlock();
+    const o = createAudio({ context: mk(2) }); fuzzAll(o, 'offline');
+  } catch (e) { out.errors.push(String(e && e.stack || e)); }
+  return out;
+}
+
+/** Long-run stability: 3 minutes of simulated game audio (live-style scheduling) per circuit; the voice count and the
+ *  scheduler's bookkeeping must stay bounded and loudness must not drift. */
+export async function longRun(def = TRACK_DEFS[2], dur = 180) {
+  const ctx = mk(dur), audio = createAudio({ context: ctx, musicVoiceLimit: 64 });
+  audio.setIntensity(0.5); audio.startMusic(def, { fade: 1 }); audio.startEngine();
+  let maxVoices = 0, maxChords = 0, maxPlans = 0; const samples = [];
+  for (let t = 0.5; t < dur - 0.5; t += 0.5) {
+    ctx.suspend(t).then(() => {
+      audio.setIntensity(0.5 + 0.5 * Math.sin(t / 17));
+      audio.updateEngine({ speed01: 0.6 + 0.4 * Math.sin(t / 5), boosting: Math.sin(t / 7) > 0.6, scrape: Math.sin(t / 3) > 0.9 ? 0.6 : 0, depth01: 0.5 }, t);
+      if (Math.floor(t * 2) % 5 === 0) audio.sfx('pearl'); if (Math.floor(t) % 11 === 0 && t % 1 === 0) audio.sfx('ring', { streak: Math.floor(t / 11) % 8 });
+      audio.pump(t + 0.75); const s = audio.stats(); maxVoices = Math.max(maxVoices, s.voices);
+      const m = audio._internals.music; if (m) { maxChords = Math.max(maxChords, m._debug().chords); maxPlans = Math.max(maxPlans, m._debug().plans); }
+      ctx.resume();
+    });
+  }
+  const buf = await ctx.startRendering(); const a = analyze(buf, { from: 2 });
+  const q = [0, 1, 2, 3].map((i) => analyze(buf, { from: 2 + i * ((dur - 4) / 4), to: 2 + (i + 1) * ((dur - 4) / 4) }).rmsDb);
+  const res = { maxVoices, maxChords, maxPlans, rmsQuarters: q, peakDb: a.peakDb, clips: a.clips, nan: a.nan, clicks: a.clicks, dc: a.dc, finalVoices: audio.stats().voices };
+  audio.dispose(); return res;
 }

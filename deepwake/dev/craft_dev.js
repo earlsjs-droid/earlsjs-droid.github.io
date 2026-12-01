@@ -107,4 +107,75 @@ window.__dev = {
   render() { post.setBoost(this._boost || 0); post.render(0.016, H.frame); },
   setBoostFx(v) { this._boost = v; },
 };
+
+// ---------------------------------------------------------------------------------------------------------------
+// ?turntable=1  — interactive turntable: all 6 variants side by side (row), single-craft orbit close-up, or the game's chase view.
+//   keys: 1-6 focus variant · R row · O orbit close-up · H chase · Space boost · S stun · X scrape · D draft · C cruise · F emit FX burst · Q cycle quality
+//   URL: &mode=row|orbit|chase &variant=0..5 &state=cruise|boost|... &speed=80 &live=0 (paused, step via __dev.tt.step)
+// ---------------------------------------------------------------------------------------------------------------
+const QS = new URLSearchParams(location.search);
+const tt = window.__tt = {
+  crafts: [], fx: null, mode: QS.get('mode') || 'row', focus: +(QS.get('variant') || 0), state: QS.get('state') || 'cruise',
+  speed: QS.has('speed') ? +QS.get('speed') : 80, ang: 0.6, time: 0, z: 0, q: ctx.quality, steerPhase: 0,
+  build() {
+    clear();
+    this.crafts = [0, 1, 2, 3, 4, 5].map(v => {
+      const c = createCraft({ ...ctx, quality: this.q, rng: mulberry32(hashString('tt' + v)) }, { variant: v, color: PALETTE[v][0], accent: PALETTE[v][1], name: 'T' + v, isPlayer: v === 0 });
+      scene.add(c.object3D); return c;
+    });
+    this.fx = createCraftFX({ ...ctx, quality: this.q, rng: mulberry32(9) });
+    H.fx = this.fx; crafts = this.crafts; fx = this.fx;
+    this.z = base.z; this.layout();
+  },
+  layout() { this.crafts.forEach((c, i) => c.object3D.position.set(base.x + (i - 2.5) * 6.4, base.y, this.z)); },
+  step(dt, draw = true) {
+    this.time += dt; this.z -= this.speed * dt; this.ang += dt * 0.55;
+    const st = STATES[this.state] || STATES.cruise;
+    this.steerPhase += dt;
+    this.crafts.forEach((c, i) => {
+      c.object3D.position.set(base.x + (i - 2.5) * 6.4, base.y + Math.sin(this.time * 0.9 + i) * 0.15, this.z);
+      const sx = (st.steerX || 0) + (this.state === 'cruise' ? Math.sin(this.steerPhase * 1.1 + i * 0.9) * 0.6 : 0);
+      c.object3D.rotation.set(0, 0, -sx * 0.35 * 0.5);
+      c.update(dt, { speed: this.speed, boosting: !!st.boosting, boostPower: st.boostPower || 0, steerX: sx, steerY: st.steerY || 0, scrape: st.scrape || 0, stun: st.stun || 0, draft: st.draft || 0 });
+    });
+    const f = H.frame; f.time += dt; f.dt = dt; f.playerPos.set(base.x, base.y, this.z); f.camera = camera; f.quality = this.q;
+    this.fx.update(f);
+    uw.updateUnderwater(f); backdrop.update(f);
+    // camera
+    const fo = this.crafts[this.focus].object3D.position;
+    if (this.mode === 'row') {
+      const R = 21, a = Math.sin(this.ang * 0.35) * 0.9;     // swing around the rear of the row
+      camera.position.set(base.x + Math.sin(a) * R, fo.y + 4 + Math.sin(this.ang * 0.2), this.z + Math.cos(a) * R);
+      camera.up.set(0, 1, 0); camera.lookAt(base.x, fo.y, this.z - 3);
+    } else if (this.mode === 'orbit') {
+      const R = 8.5; camera.position.set(fo.x + Math.sin(this.ang) * R, fo.y + 2.2 + Math.sin(this.ang * 0.5) * 1.6, fo.z + Math.cos(this.ang) * R);
+      camera.up.set(0, 1, 0); camera.lookAt(fo.x, fo.y, fo.z);
+    } else {   // chase: like the game's camera
+      camera.position.set(fo.x, fo.y + 2.6, fo.z + 9.5); camera.up.set(0, 1, 0); camera.lookAt(fo.x, fo.y + 0.5, fo.z - 28);
+    }
+    if (draw) { post.setBoost(st.boostPower || 0); post.render(dt, f); }
+  },
+  sim(n, dt = 1 / 60) { for (let i = 0; i < n; i++) this.step(dt, i === n - 1); },
+};
+window.__dev.tt = tt;
+if (QS.get('turntable') === '1') {
+  tt.build(); tt.step(1 / 60);
+  const hud = document.createElement('div');
+  hud.style.cssText = 'position:fixed;left:8px;top:8px;font:12px/1.4 monospace;color:#fff;background:#0007;padding:6px 8px;border-radius:6px;pointer-events:none';
+  document.body.appendChild(hud);
+  const names = ['Manta', 'Dart', 'Hammer', 'Shell', 'Twin', 'Ray'];
+  const keys = { r: () => tt.mode = 'row', o: () => tt.mode = 'orbit', h: () => tt.mode = 'chase', ' ': () => tt.state = tt.state === 'boost' ? 'cruise' : 'boost', s: () => tt.state = 'stun', x: () => tt.state = 'scrape', d: () => tt.state = 'draft', c: () => tt.state = 'cruise',
+    f: () => { const p = tt.crafts[tt.focus].object3D.position; tt.fx.emit('ringBurst', new THREE.Vector3(p.x, p.y, p.z - 9), { color: '#ffd166', dir: new THREE.Vector3(0, 0, -1) }); tt.fx.emit('sparks', new THREE.Vector3(p.x + 1.5, p.y, p.z + 1), { dir: new THREE.Vector3(0, 0, 1) }); },
+    q: () => { tt.q = (tt.q + 1) % 3; uw.setQuality(tt.q); post.setQuality(tt.q); tt.crafts.forEach(c => c.setQuality(tt.q)); tt.fx.setQuality(tt.q); } };
+  addEventListener('keydown', e => { const k = e.key.toLowerCase(); if (k >= '1' && k <= '6') tt.focus = +k - 1; else if (keys[k]) { keys[k](); e.preventDefault(); } });
+  if (QS.get('live') !== '0') {
+    let last = performance.now();
+    const loop = now => {
+      const dt = Math.min(0.05, (now - last) / 1000); last = now; tt.step(dt);
+      hud.textContent = `${names[tt.focus]} [1-6]  mode ${tt.mode} [R/O/H]  state ${tt.state} [C/Space/S/X/D]  q${tt.q} [Q]  [F] fx  calls ${H.info().calls} tris ${H.info().tris}`;
+      requestAnimationFrame(loop);
+    };
+    requestAnimationFrame(loop);
+  }
+}
 window.__ready = true;

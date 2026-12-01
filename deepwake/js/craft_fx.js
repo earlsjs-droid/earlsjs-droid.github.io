@@ -159,6 +159,9 @@ const RGB = [1, 1, 1];
 function parseColor(c, fallback) {
   if (c === undefined || c === null) c = fallback;
   if (c && c.isColor) { RGB[0] = c.r; RGB[1] = c.g; RGB[2] = c.b; return RGB; }
+  // accept '#rgb', '#rrggbb', 0xrrggbb or CSS names; anything unparsable falls back (no console warnings)
+  const ok = typeof c === 'number' ? Number.isFinite(c) : (typeof c === 'string' && (/^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(c.trim()) || (THREE.Color.NAMES && THREE.Color.NAMES[c.trim().toLowerCase()] !== undefined)));
+  if (!ok) c = fallback;
   TMP_COLOR.set(c); RGB[0] = TMP_COLOR.r; RGB[1] = TMP_COLOR.g; RGB[2] = TMP_COLOR.b;
   return RGB;
 }
@@ -252,10 +255,10 @@ export function createCraftFX(ctx) {
           randUnit(T);
           const sp = 14 + rnd() * 22, spread = 7 + rnd() * 9;
           // colour channels all ~1 (white) selects the built-in hot spark ramp in the shader
-          put(0, px, py, pz, t0, dx * sp + T.x * spread, dy * sp + T.y * spread, dz * sp + T.z * spread, 0.28 + rnd() * 0.38,
-            0.12 + rnd() * 0.16, 0.028 + rnd() * 0.03, white ? 1 : c[0], white ? 1 : c[1], white ? 1 : c[2], 3.4 * Math.min(1.5, 0.6 + I * 0.5));
+          put(0, px, py, pz, t0, dx * sp + T.x * spread, dy * sp + T.y * spread, dz * sp + T.z * spread, 0.3 + rnd() * 0.4,
+            0.24 + rnd() * 0.3, 0.05 + rnd() * 0.05, white ? 1 : c[0], white ? 1 : c[1], white ? 1 : c[2], 3.4 * Math.min(1.5, 0.6 + I * 0.5));
         }
-        put(3, px, py, pz, t0, 0, 0, 0, 0.14, 0.35, 1.0, 1.0, 0.55, 0.18, 1.3 * calm * Math.min(1.2, I));
+        put(3, px, py, pz, t0, 0, 0, 0, 0.16, 0.5, 1.4, 1.0, 0.55, 0.18, 1.5 * calm * Math.min(1.2, I));
         break;
       }
       case 'ringBurst': {
@@ -340,7 +343,7 @@ export function createCraftFX(ctx) {
           const a = rnd() * 6.2831853, rr = Math.sqrt(rnd()) * 7, up = 6 + rnd() * 10;
           const col = i % 3 === 0 ? TMP_COLOR.setRGB(nb[0], nb[1], nb[2]) : CONFETTI[(rnd() * CONFETTI.length) | 0];
           put(6, px + (rnd() - 0.5) * 3, py + (rnd() - 0.5) * 1.5, pz + (rnd() - 0.5) * 3, t0 + rnd() * 0.25, Math.cos(a) * rr, up, Math.sin(a) * rr, 2.0 + rnd() * 1.6,
-            0.1 + rnd() * 0.1, 0, col.r, col.g, col.b, 2.2 * I);
+            0.17 + rnd() * 0.16, 0, col.r, col.g, col.b, 2.4 * I);
         }
         const ng = Math.round(24 * k);
         for (let i = 0; i < ng; i++) {

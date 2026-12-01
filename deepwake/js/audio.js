@@ -17,7 +17,14 @@ import { createEngine } from './audio_engine.js';
 import { createMusic } from './audio_music.js';
 
 const DEFAULT_REVERB = { rt60: 2.4, damp: 4200, tone: 5400 };
-const perceptual = (v) => v * v;               // slider (0..1) -> amplitude; quadratic ~ natural loudness feel
+// events that count as a user activation in Chrome/Safari/Firefox (touch: touchend/pointerup, mouse: pointerdown/mousedown, keys)
+const GESTURES = ['pointerdown', 'pointerup', 'mousedown', 'touchend', 'keydown', 'click'];
+const perceptual = (v) => v * v;
+/** Call a promise-returning AudioContext method (suspend/close) and swallow BOTH sync throws and async rejections
+ *  (e.g. "Cannot suspend a closed AudioContext"), so nothing ever surfaces as an unhandled rejection. */
+function swallow(ctx, method) {
+  try { const p = ctx[method](); if (p && typeof p.catch === 'function') p.catch(() => {}); return p; } catch (e) { return null; }
+}               // slider (0..1) -> amplitude; quadratic ~ natural loudness feel
 
 export function createAudio(options = {}) {
   const win = typeof window !== 'undefined' ? window : null;
@@ -99,7 +106,7 @@ export function createAudio(options = {}) {
   };
   function onVisibility() {
     const ctx = S.ctx; if (!ctx || S.offline || typeof document === 'undefined') return;
-    if (document.hidden) { S.hiddenSuspended = true; try { ctx.suspend(); } catch (e) { /* ignore */ } }
+    if (document.hidden) { S.hiddenSuspended = true; swallow(ctx, 'suspend'); }
     else if (S.hiddenSuspended) { S.hiddenSuspended = false; if (!S.userSuspended) tryResume(); }
   }
   function tryResume() {
@@ -114,7 +121,7 @@ export function createAudio(options = {}) {
       if (S.userSuspended || S.hiddenSuspended || S.ctx.state === 'running') return;
       tryResume().then((ok) => { if (ok) disarm(); });
     };
-    const evs = ['pointerdown', 'touchend', 'keydown', 'click'];
+    const evs = GESTURES;
     const disarm = () => { for (const e of evs) win.removeEventListener(e, handler, true); S.gesturesArmed = false; };
     for (const e of evs) win.addEventListener(e, handler, true);
     S.disarm = disarm;
@@ -159,7 +166,7 @@ export function createAudio(options = {}) {
   }
   if (options.autoUnlock !== false && win && !options.context) {          // convenience: first real gesture unlocks audio
     const once = () => { for (const e of evs) win.removeEventListener(e, once, true); unlock(); };
-    const evs = ['pointerdown', 'touchend', 'keydown', 'click'];
+    const evs = GESTURES;
     for (const e of evs) win.addEventListener(e, once, true);
     S.listeners.push(...evs.map((e) => [win, e, once, true]));
   }
@@ -172,11 +179,13 @@ export function createAudio(options = {}) {
     if (!m || !ctx || S.muted || ctx.state === 'closed') return;
     try { m.tick(); } catch (e) { /* never let a scheduling error kill the loop */ }
   }
+  const musicId = (def) => `${def.id || ''}|${(def.music && (def.music.root + def.music.mode + def.music.bpm)) || ''}`;
   function startMusicNow(def, o = {}) {
     if (!S.ctx || !S.rig) return;
     if (S.music) { const old = S.music; old.onDispose = null; old.stop(o.crossfade ?? 1.2); S.music = null; }
     const m = createMusic(S.rig, def, { intensity: S.intensity });
     m.fadeIn(o.fade ?? 1.8);
+    m.defId = musicId(def);
     S.music = m;
     const M = { bright: { rt60: 2.3, damp: 5600, tone: 7800 }, mystic: { rt60: 5.4, damp: 3600, tone: 5200 }, dark: { rt60: 4.2, damp: 2600, tone: 4200 } }[m.mood];
     if (M) S.nodes.reverb.set(M, S.ctx.currentTime, 1.0);
@@ -206,15 +215,19 @@ export function createAudio(options = {}) {
   const api = {
     unlock,
     setVolumes(v = {}) {
+      if (!v || typeof v !== 'object') return;
       for (const k of ['master', 'music', 'sfx']) if (hasFinite(v[k])) S.vol[k] = clamp(v[k], 0, 1);
-      applyVolumes(false);
+      if (!S.disposed) applyVolumes(false);
     },
-    setMuted(b) { S.muted = !!b; applyVolumes(false); if (!S.muted && S.music) tickMusic(); },
+    setMuted(b) { S.muted = !!b; if (S.disposed) return; applyVolumes(false); if (!S.muted && S.music) tickMusic(); },
     get muted() { return S.muted; },
 
-    startMusic(trackDef, opts = {}) {
+    startMusic(trackDef, opts) {
       if (S.disposed) return;
+      opts = opts || {};
       if (!S.ctx) { S.wantMusic = { def: trackDef || {}, opts }; return; }
+      const cur = S.music;
+      if (cur && !cur.ended && !opts.restart && trackDef && cur.defId === musicId(trackDef)) return;   // already playing this circuit: keep going
       startMusicNow(trackDef || {}, opts);
     },
     stopMusic(fade = 1.2, at) {
@@ -227,7 +240,8 @@ export function createAudio(options = {}) {
     startEngine() { if (S.disposed) return; if (!S.ctx) { S.wantEngine = true; return; } startEngineNow(); },
     stopEngine(fade = 0.4) { S.wantEngine = false; if (S.engine) { const e = S.engine; S.engine = null; e.stop(fade, S.ctx.currentTime); } },
     /** per frame; `at` (optional) = explicit context time, used by offline tests */
-    updateEngine(p = {}, at) {
+    updateEngine(p, at) {
+      if (!p || typeof p !== 'object') p = {};
       const q = S.engParams;
       q.speed01 = hasFinite(p.speed01) ? p.speed01 : q.speed01; q.boosting = !!p.boosting;
       q.scrape = hasFinite(p.scrape) ? p.scrape : 0; q.depth01 = hasFinite(p.depth01) ? p.depth01 : q.depth01;
@@ -239,9 +253,9 @@ export function createAudio(options = {}) {
       try { S.sfx.play(name, opts || {}); } catch (e) { /* ignore */ }
     },
 
-    setMuffle(v) { S.muffle = hasFinite(v) ? clamp(v, 0, 1) : 0; applyMuffle(false); },
+    setMuffle(v) { S.muffle = hasFinite(v) ? clamp(v, 0, 1) : 0; if (!S.disposed) applyMuffle(false); },
 
-    suspend() { S.userSuspended = true; if (S.ctx && !S.offline) { try { S.ctx.suspend(); } catch (e) { /* ignore */ } } },
+    suspend() { S.userSuspended = true; if (S.ctx && !S.offline) swallow(S.ctx, 'suspend'); },
     resume() { S.userSuspended = false; if (S.ctx && !S.offline && !S.hiddenSuspended) tryResume(); },
 
     dispose() {
@@ -255,7 +269,7 @@ export function createAudio(options = {}) {
       try { if (S.rig) S.rig.voices.killAll(); } catch (e) { /* ignore */ }
       try { if (S.nodes) S.nodes.reverb.dispose(); } catch (e) { /* ignore */ }
       S.music = null; S.engine = null;
-      if (S.ctx && S.ownCtx && S.ctx.state !== 'closed') { try { S.ctx.close(); } catch (e) { /* ignore */ } }
+      if (S.ctx && S.ownCtx && S.ctx.state !== 'closed') swallow(S.ctx, 'close');
     },
 
     // ---- extras (not part of the SPEC; handy for tests / UIs) ----
