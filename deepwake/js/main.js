@@ -30,6 +30,8 @@ const URLP = {
 // ---------------------------------------------------------------------------------------------------------------------------
 // state
 // ---------------------------------------------------------------------------------------------------------------------------
+// URL params pre-select the circuit / difficulty in the menus too (so ?track=2 and a click on Race agree)
+if (URLP.track !== null || URLP.diff) { const patch = {}; if (URLP.track !== null) patch.lastTrack = URLP.track; if (URLP.diff) patch.difficulty = URLP.diff; try { storage.setSettings(patch); } catch (e) { /* ignore */ } }
 const S = storage.getSettings();                    // LIVE settings object shared with every module (reduceMotion, camMode, ...)
 const G = {
   state: 'boot', prev: 'title', stateT: 0, stateR: 0, engine: null, enginePromise: null, buildPromise: null,
