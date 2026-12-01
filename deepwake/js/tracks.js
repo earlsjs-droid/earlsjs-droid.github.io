@@ -80,7 +80,7 @@ export const TRACKS = [
       { t0: 0.8349, t1: 0.8817, type: 'open' },
       { t0: 0.8817, t1: 1, type: 'reef' },
     ],
-    lapTimes: { gold: 102, silver: 112, bronze: 124 },
+    lapTimes: { gold: 102, silver: 108, bronze: 113 },
     music: { bpm: 126, root: 'D', mode: 'lydian', mood: 'bright' },
     biome: {
       id: 'shallows', name: 'Sunlit Shallows',
@@ -169,7 +169,7 @@ export const TRACKS = [
       { t0: 0.6847, t1: 0.8921, type: 'wreck' },
       { t0: 0.8921, t1: 1, type: 'open' },
     ],
-    lapTimes: { gold: 112, silver: 123, bronze: 137 },
+    lapTimes: { gold: 112, silver: 117, bronze: 123 },
     music: { bpm: 118, root: 'A', mode: 'dorian', mood: 'mystic' },
     biome: {
       id: 'fleet', name: 'The Sunken Fleet',
@@ -265,7 +265,7 @@ export const TRACKS = [
       { t0: 0.7607, t1: 0.8561, type: 'vents' },
       { t0: 0.8561, t1: 1, type: 'open' },
     ],
-    lapTimes: { gold: 126, silver: 138, bronze: 153 },
+    lapTimes: { gold: 126, silver: 136, bronze: 147 },
     music: { bpm: 140, root: 'E', mode: 'phrygian', mood: 'dark' },
     biome: {
       id: 'trench', name: 'Abyssal Trench',
