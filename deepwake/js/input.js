@@ -185,8 +185,8 @@ export function createInput(target, { touchRoot } = {}) {
     if (!enabled || isTypingTarget(e.target)) return;
     e.preventDefault();                    // stop arrow/space page scroll
     noteKeyboard();
+    held.add(code);                        // also on auto-repeat: a key still held down after pause/resume or a menu re-registers by itself
     if (e.repeat) return;
-    held.add(code);
     if (code === 'Escape' || code === 'KeyP') flags.pause = true;
     else if (code === 'KeyC') flags.camera = true;
     else if (code === 'KeyM') flags.mute = true;
