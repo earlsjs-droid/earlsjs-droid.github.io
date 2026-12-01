@@ -37,17 +37,21 @@ const DEFS_SVG =
   '<linearGradient id="dwg-bronze" x1="0" y1="0" x2="0.4" y2="1"><stop offset="0" stop-color="#ffd7b0"/><stop offset=".5" stop-color="#e48f55"/><stop offset="1" stop-color="#9c5226"/></linearGradient>' +
   '</defs></svg>';
 
-const TIPS = [
+// Loading tips. Control-specific ones depend on the active input device, so every tip is accurate for what the player holds.
+const TIPS_COMMON = [
   'Fly through boost rings for an instant surge of speed.',
   'Pearls fill your boost meter. Weave through the arcs to collect them.',
   'Tuck in behind a rival to draft, then slingshot past.',
   'Scraping the corridor wall bleeds speed. Hold a clean line.',
   'Boost drains fast. Save it for the long straights.',
   'Obstacles stall your craft. Look ahead and pick a lane early.',
-  'Brake into tight chicanes, then boost out of the exit.',
-  'Hold R for a moment to restart the race.',
-  'Press C to switch between chase, near and cockpit cameras.',
+  'Medals are awarded on 3-lap races.',
 ];
+const TIPS_BY_INPUT = {
+  kb: ['Hold Shift to brake into tight chicanes, then boost out of the exit.', 'Hold R for a moment to restart the race.', 'Press C to switch between chase, close and cockpit cameras.'],
+  touch: ['Hold BRAKE into tight chicanes, then boost out of the exit.', 'To start over, pause and choose Restart.'],
+  pad: ['Hold B or the left trigger to brake into tight chicanes, then boost out of the exit.', 'Hold the Back button for a moment to restart the race.', 'Press Y to switch between chase, close and cockpit cameras.'],
+};
 
 const FALLBACK_BIOME = {
   shallows: { near: '#43dbe0', far: '#0a5f86', accent: '#ffd166', glow: '#38f2ff' },
@@ -208,7 +212,8 @@ export function createUI({ root, tracks = [], storage, handlers = {} }) {
     '</div>' +
     '<footer class="dw-fine">' +
       '<span class="dw-credit">A game by J.S. Earls</span>' +
-      '<span class="dw-keys" aria-hidden="true"><kbd>&uarr;</kbd><kbd>&darr;</kbd><kbd>&larr;</kbd><kbd>&rarr;</kbd> Navigate <kbd>Enter</kbd> Select</span>' +
+      '<span class="dw-keys dw-keys--kb" aria-hidden="true"><kbd>&uarr;</kbd><kbd>&darr;</kbd><kbd>&larr;</kbd><kbd>&rarr;</kbd> Navigate <kbd>Enter</kbd> Select</span>' +
+      '<span class="dw-keys dw-keys--pad" aria-hidden="true"><kbd>D-pad</kbd> Navigate <kbd>A</kbd> Select</span>' +
       '<span class="dw-made">Made with three.js</span>' +
     '</footer>';
   screens.title = sTitle;
@@ -274,7 +279,30 @@ export function createUI({ root, tracks = [], storage, handlers = {} }) {
         '<button type="button" class="dw-btn dw-btn--ghost" data-act="settings"><span class="dw-btn-in"><span class="dw-btn-ico">' + ICONS.gear + '</span><span class="dw-btn-label">SETTINGS</span></span></button>' +
         '<button type="button" class="dw-btn dw-btn--danger" data-act="quit"><span class="dw-btn-in"><span class="dw-btn-ico">' + ICONS.menu + '</span><span class="dw-btn-label">QUIT TO MENU</span></span></button>' +
       '</div>' +
-      '<p class="dw-pause-hint"><kbd>Esc</kbd> resume</p>' +
+      '<div class="dw-legend" role="group" aria-label="Controls">' +
+        '<ul class="lg lg--kb">' +
+          '<li><span class="lg-k"><kbd>&larr;</kbd><kbd>&rarr;</kbd><kbd>&uarr;</kbd><kbd>&darr;</kbd><i>or</i><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></span><span class="lg-v">Steer</span></li>' +
+          '<li><span class="lg-k"><kbd>Space</kbd></span><span class="lg-v">Boost</span></li>' +
+          '<li><span class="lg-k"><kbd>Shift</kbd></span><span class="lg-v">Brake</span></li>' +
+          '<li><span class="lg-k"><kbd>C</kbd></span><span class="lg-v">Camera</span></li>' +
+          '<li><span class="lg-k"><kbd>R</kbd> hold</span><span class="lg-v">Restart</span></li>' +
+          '<li><span class="lg-k"><kbd>P</kbd><i>or</i><kbd>Esc</kbd></span><span class="lg-v">Pause</span></li>' +
+          '<li><span class="lg-k"><kbd>M</kbd></span><span class="lg-v">Mute</span></li>' +
+        '</ul>' +
+        '<ul class="lg lg--touch">' +
+          '<li><span class="lg-v">Drag the left side to steer</span></li>' +
+          '<li><span class="lg-v">Hold BOOST to speed up</span></li>' +
+          '<li><span class="lg-v">Hold BRAKE to slow down</span></li>' +
+        '</ul>' +
+        '<ul class="lg lg--pad">' +
+          '<li><span class="lg-k"><kbd>L-stick</kbd></span><span class="lg-v">Steer</span></li>' +
+          '<li><span class="lg-k"><kbd>A</kbd><i>or</i><kbd>RT</kbd></span><span class="lg-v">Boost</span></li>' +
+          '<li><span class="lg-k"><kbd>B</kbd><i>or</i><kbd>LT</kbd></span><span class="lg-v">Brake</span></li>' +
+          '<li><span class="lg-k"><kbd>Y</kbd></span><span class="lg-v">Camera</span></li>' +
+          '<li><span class="lg-k"><kbd>Start</kbd></span><span class="lg-v">Pause</span></li>' +
+          '<li><span class="lg-k"><kbd>Back</kbd> hold</span><span class="lg-v">Restart</span></li>' +
+        '</ul>' +
+      '</div>' +
     '</div>';
   screens.pause = sPause;
 
@@ -309,7 +337,7 @@ export function createUI({ root, tracks = [], storage, handlers = {} }) {
     '<div class="hud-wrong" data-ref="wrong" aria-hidden="true">WRONG WAY</div>';
   hudRoot.setAttribute('aria-label', 'Race HUD');
 
-  layerCenter.innerHTML = '<div class="dw-flashes" aria-live="polite"></div><div class="dw-count" data-ref="count" aria-live="assertive"></div>';
+  layerCenter.innerHTML = '<div class="dw-flashes" aria-live="polite"></div><div class="dw-count" data-ref="count" aria-live="assertive"></div><div class="dw-sr" role="status" aria-live="polite" aria-atomic="true" data-ref="sr"></div>';
 
   root.append(sTitle, sSettings, sLoading, sPause, sResults, hudRoot, layerCenter, fpsEl);
 
@@ -319,6 +347,15 @@ export function createUI({ root, tracks = [], storage, handlers = {} }) {
     for (const n of c.querySelectorAll('[data-ref]')) refs[n.dataset.ref] = n;
   }
   const flashesEl = layerCenter.querySelector('.dw-flashes');
+
+  // Screen-reader announcements (visually hidden live region). Messages are keyed and coalesced so a pass-heavy lap never floods the queue.
+  let srQ = [], srT = 0;
+  function announce(key, text, delay = 700) {
+    srQ = srQ.filter((m) => m.key !== key); srQ.push({ key, text });
+    clearTimeout(srT);
+    srT = setTimeout(() => { refs.sr.textContent = srQ.map((m) => m.text).join('. '); srQ = []; }, delay);
+  }
+  function announceClear() { clearTimeout(srT); srQ = []; refs.sr.textContent = ''; }
 
   // ------------------------------------------------------------------ HUD cached state
   const D = {
@@ -453,7 +490,7 @@ export function createUI({ root, tracks = [], storage, handlers = {} }) {
     // lap & position
     const laps = h.laps | 0;
     const lap = Math.max(1, Math.min(laps > 0 ? laps : 99, h.lap | 0));     // h.lap is the 1-based lap being run
-    if (lap !== hud.lap) { hud.lap = lap; hud.lapNode.nodeValue = String(lap); pop(refs.ln, 1.5, 420); }
+    if (lap !== hud.lap) { const prevLap = hud.lap; hud.lap = lap; hud.lapNode.nodeValue = String(lap); pop(refs.ln, 1.5, 420); if (prevLap > 0 && lap > prevLap) announce('lap', (lap === laps ? 'Final lap' : 'Lap ' + lap + ' of ' + laps), 300); }
     if (laps !== hud.laps) { hud.laps = laps; hud.lapsNode.nodeValue = '/' + laps; }
     const pos = h.position | 0, racers = h.racers | 0;
     if (pos !== hud.pos) {
@@ -462,7 +499,7 @@ export function createUI({ root, tracks = [], storage, handlers = {} }) {
       const o = ordParts(Math.max(1, pos));
       hud.posNode.nodeValue = String(o.n); hud.sufNode.nodeValue = o.suf;
       hudRoot.dataset.pos = pos >= 1 && pos <= 3 ? String(pos) : 'x';
-      if (prev > 0) { pop(refs.pn, pos < prev ? 1.55 : 1.15, 480); hudRoot.classList.toggle('pos-up', pos < prev); }
+      if (prev > 0) { pop(refs.pn, pos < prev ? 1.55 : 1.15, 480); hudRoot.classList.toggle('pos-up', pos < prev); announce('pos', 'Position ' + pos + ' of ' + (racers || 6), 1100); }
     }
     if (racers !== hud.racers) { hud.racers = racers; hud.ofNode.nodeValue = '/' + racers; }
     // times (fixed-width digit cells; only recompute when the centisecond changes)
@@ -811,6 +848,7 @@ export function createUI({ root, tracks = [], storage, handlers = {} }) {
   }
 
   function onKeyDown(e) {
+    if (!current && inputMode !== 'kb' && !destroyed && (NAV_KEYS[e.code] || e.code === 'Space' || e.code === 'ShiftLeft' || e.code === 'ShiftRight' || e.code === 'Escape' || e.code === 'KeyP')) setInputMode('kb');   // in-race key press: the pause legend shows keyboard keys
     if (destroyed || !current || current === 'loading') return;
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     const code = e.code, key = e.key;
@@ -888,12 +926,13 @@ export function createUI({ root, tracks = [], storage, handlers = {} }) {
   }
   function showSettings() { open('settings'); }
 
-  let tipTimer = 0, tipIdx = Math.floor(Math.random() * TIPS.length);
+  let tipTimer = 0, tipIdx = Math.floor(Math.random() * 64);
   function nextTip() {
-    tipIdx = (tipIdx + 1) % TIPS.length;
+    const tips = TIPS_COMMON.concat(TIPS_BY_INPUT[inputMode === 'touch' ? 'touch' : inputMode === 'pad' ? 'pad' : 'kb']);
+    tipIdx = (tipIdx + 1) % tips.length;
     const e = refs.lTip;
     if (canAnimate && !rm()) { e.animate([{ opacity: 0, transform: 'translateY(.4rem)' }, { opacity: 1, transform: 'none' }], { duration: 400, easing: 'ease-out' }); }
-    e.textContent = TIPS[tipIdx];
+    e.textContent = tips[tipIdx];
   }
   const loadState = { p: -1 };
   function showLoading(text, progress01) {
@@ -970,6 +1009,7 @@ export function createUI({ root, tracks = [], storage, handlers = {} }) {
     }
     const f = el('div', 'dw-flash k-' + k);
     if (key) f.dataset.key = key;
+    if (key === 'pos') f.setAttribute('aria-hidden', 'true');        // spoken by announce() instead ("P4" reads badly)
     const span = el('span', 'dw-flash-in'); span.textContent = String(text);
     f.appendChild(span);
     while (flashesEl.children.length >= 2) { const o = flashesEl.firstChild; if (o._anim) { try { o._anim.cancel(); } catch (e) { /* ignore */ } } flashesEl.removeChild(o); }
@@ -988,9 +1028,17 @@ export function createUI({ root, tracks = [], storage, handlers = {} }) {
     clearCountdown();
     while (flashesEl.firstChild) flashesEl.removeChild(flashesEl.firstChild);
     refs.wrong.classList.remove('is-on'); hud.wrong = null;
+    announceClear();
   }
 
-  function showPause() { clearCenter(); open('pause'); }
+  /** a pad whose Start button is down opened this pause: show the gamepad legend */
+  function sniffPad() {
+    try {
+      const ps = navigator.getGamepads ? navigator.getGamepads() : null;
+      if (ps) for (let i = 0; i < ps.length; i++) { const p = ps[i]; if (p && p.connected !== false && p.buttons && p.buttons[9] && p.buttons[9].pressed) { setInputMode('pad'); return; } }
+    } catch (e) { /* ignore */ }
+  }
+  function showPause() { clearCenter(); sniffPad(); open('pause'); }
 
   function showResults(r) {
     r = r || {};
@@ -1002,6 +1050,9 @@ export function createUI({ root, tracks = [], storage, handlers = {} }) {
     const medal = r.medal || null;
     const medalName = medal ? medal.charAt(0).toUpperCase() + medal.slice(1) : '';
     const lt = td.lapTimes;
+    // medals only count on 3-lap races (the medal targets are 3-lap times): say so instead of quoting a target that does not apply
+    const noMedalNote = r.medalEligible === false ? ((r.laps | 0) !== 3 ? 'Medals are awarded on 3-lap races' : 'Medals are not awarded for this run')
+      : (lt && lt.bronze ? 'Bronze: ' + fmtTimeLong(lt.bronze) + ' or faster' : 'Keep racing');
     const kind = pos === 1 ? 'VICTORY' : pos > 0 && pos <= 3 ? 'PODIUM FINISH' : 'RACE COMPLETE';
     const dn = settings.difficulty.toUpperCase();
     refs.resHero.dataset.pos = pos >= 1 && pos <= 3 ? String(pos) : 'x';
@@ -1018,7 +1069,7 @@ export function createUI({ root, tracks = [], storage, handlers = {} }) {
       '<div class="res-medal' + (medal ? ' has-medal m-' + medal : '') + '">' +
         (medal
           ? '<span class="res-medal-ico">' + ICONS.medal(medal) + '</span><span class="res-medal-txt"><b>' + medalName.toUpperCase() + ' MEDAL</b><small>' + (lt && lt[medal] ? 'Target ' + fmtTimeLong(lt[medal]) : '') + '</small></span>'
-          : '<span class="res-medal-ico"><span class="dw-medal-none"></span></span><span class="res-medal-txt"><b>NO MEDAL</b><small>' + (lt && lt.bronze ? 'Bronze at ' + fmtTimeLong(lt.bronze) : 'Keep racing') + '</small></span>') +
+          : '<span class="res-medal-ico"><span class="dw-medal-none"></span></span><span class="res-medal-txt"><b>NO MEDAL</b><small>' + esc(noMedalNote) + '</small></span>') +
       '</div>';
 
     const rows = r.rows || [];
@@ -1037,6 +1088,7 @@ export function createUI({ root, tracks = [], storage, handlers = {} }) {
     refreshRecords();
     clearCenter();
     open('results');
+    announce('result', 'Race finished. You placed ' + o.n + o.suf.toLowerCase() + ' of ' + (rows.length || 6) + (r.playerTime > 0 ? ', total time ' + (r.playerTime >= 60 ? Math.floor(r.playerTime / 60) + ' minutes ' : '') + (r.playerTime % 60).toFixed(1) + ' seconds' : '') + (medal ? '. ' + medalName + ' medal' : '') + (r.newBest ? '. New best time' : ''), 500);
   }
 
   function hideAll() {

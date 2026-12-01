@@ -215,9 +215,9 @@ function prepareHints() {
   if ((S.hints | 0) >= 2) return;
   G.gridHold = 1.9;
   Object.assign(S, storage.setSettings({ hints: (S.hints | 0) + 1 }));
-  if (input.usingTouch) { G.hintA = 'DRAG THE LEFT SIDE TO STEER'; G.hintB = 'HOLD BOOST TO BLAST THROUGH RINGS'; }
-  else if (input.usingGamepad) { G.hintA = 'LEFT STICK STEERS'; G.hintB = 'HOLD A TO BOOST'; }
-  else { G.hintA = 'ARROWS / WASD  STEER'; G.hintB = 'SPACE  BOOST'; }
+  if (input.usingTouch) { G.hintA = 'DRAG THE LEFT SIDE TO STEER'; G.hintB = 'HOLD BOOST FOR A SPEED BURST'; }
+  else if (input.usingGamepad) { G.hintA = 'LEFT STICK STEERS'; G.hintB = 'A BOOST  \u00b7  B BRAKE'; }
+  else { G.hintA = 'ARROWS / WASD TO STEER'; G.hintB = 'SPACE BOOST  \u00b7  SHIFT BRAKE'; }
 }
 
 function onGo() {
@@ -251,7 +251,7 @@ function showResults() {
   const sub = eligible ? storage.submit(def.id, { time, lap: p.bestLap }) : { newBest: false, newLap: false };
   const medal = eligible ? storage.medal(def.id, time, def) : null;
   ui.showHUD(false);
-  ui.showResults({ trackDef: def, rows, playerPosition: pos, playerTime: time, bestLap: p.bestLap, newBest: !!sub.newBest, medal });
+  ui.showResults({ trackDef: def, rows, playerPosition: pos, playerTime: time, bestLap: p.bestLap, newBest: !!sub.newBest, medal, laps: race.laps, medalEligible: !!eligible });
   G.lastResult = { position: pos, time, bestLap: p.bestLap, newBest: !!sub.newBest, medal, rows };
   setState('results');
   engine.directorStart('results');
