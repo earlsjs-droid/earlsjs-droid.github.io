@@ -19,6 +19,7 @@ uniform vec3 uAccent;
 uniform vec3 uHot;
 uniform float uUwDensity;
 uniform float uStun;
+uniform vec3 uNearG;       // near-camera guard of the flame / glow sprites: x = fully off (m), y = fully on (m), z = max sprite radius / distance
 varying vec2 vUv;
 varying vec4 vP;           // x kind, y plume coordinate, z stretch ratio, w fade
 varying vec3 vCol;
@@ -64,8 +65,8 @@ void main() {
 			rad = aC.x * mix(0.52, 1.05, sqrt(t)) * (0.92 + 0.16 * fl) * (1.0 + 0.25 * uFlame.w);   // diverging plume: tight white core, wide coloured halo
 			halfLen = rad;
 			inten = aD.y * pow(1.0 - t, 1.25) * uFlame.y * fl;
-			float tw = t / mix(0.9, 2.4, whit);
-			col = mix(vec3(1.0, 0.98, 0.94), uAccent * 1.3, smoothstep(0.0, 0.75, tw));
+			float tw = t / mix(0.9, 1.8, whit);
+			col = mix(mix(vec3(1.0, 0.98, 0.94), uAccent * 1.3, 0.3), uAccent * 1.3, smoothstep(0.0, 0.75, tw));   // hot core stays tinted by the craft's accent (a pure white core clips the whole plume to white under bloom)
 			wd = mat3(uCraftM) * ld; tt = t;
 		} else if (kind < 2.5) {
 			vec3 lp = aA.xyz + ld * (len * fl * 0.5);
@@ -73,19 +74,29 @@ void main() {
 			rad = aC.x * 0.62 * (1.0 + 0.3 * uFlame.w);
 			halfLen = len * fl * 0.5;
 			inten = aD.y * uFlame.y;
-			col = mix(uAccent * 1.1, vec3(1.0, 0.95, 0.9), 0.45 + 0.5 * whit);
+			col = mix(uAccent * 1.1, vec3(1.0, 0.95, 0.9), 0.3 + 0.35 * whit);
 			wd = mat3(uCraftM) * ld;
 		} else {
 			wc = (uCraftM * vec4(aA.xyz, 1.0)).xyz;
 			rad = aC.x * (1.0 + 0.2 * whit) * (0.94 + 0.12 * fl);      // (was 1+0.45*whit: the boosted glow read as a big white blob from the chase camera)
 			halfLen = rad;
 			inten = aD.y * uFlame.y * fl;
-			col = mix(uAccent * 1.2, vec3(1.0, 0.95, 0.9), 0.35 + 0.4 * whit);
+			col = mix(uAccent * 1.2, vec3(1.0, 0.95, 0.9), 0.22 + 0.25 * whit);
 			wd = mat3(uCraftM) * ld;
 		}
 	}
 	vec3 cv = (viewMatrix * vec4(wc, 1.0)).xyz;
 	float dist = length(cv);
+	// near-camera guard for the HDR flame / nozzle glow: a rival passing a few metres from the lens must not flood the frame with
+	// two white suns. The sprite radius is capped to a fraction of its distance (the own craft, 7-9 m away in the chase view, sits
+	// below the cap: untouched) and the intensity fades out inside ~4.5 m.
+	float nearGlow = 1.0;
+	if (kind > 0.5 && kind < 3.5) {
+		float cap = dist * uNearG.z;
+		rad = min(rad, max(cap, 0.04));
+		halfLen = min(halfLen, max(cap * 6.0, rad));
+		nearGlow = smoothstep(uNearG.x, uNearG.y, dist);
+	}
 	vec3 dv = mat3(viewMatrix) * wd;
 	// stretched capsule with PERSPECTIVE-correct screen extent: project the two ends of the axis segment (centre +- axis*(halfLen-rad))
 	// onto the image plane, so a wake seen from behind stays one continuous ribbon running towards the vanishing point
@@ -112,7 +123,7 @@ void main() {
 	cv.xy = mid + ax * corner.x * along + perp * corner.y * rad;
 	float fogF = 1.0 - exp(-uUwDensity * dist);
 	// wake puffs fade out close to the camera (a rival's boost wake must not blind the player streaming through it)
-	float nearF = (kind < 0.5 || kind > 3.5) ? smoothstep(1.2, 9.0, dist) : smoothstep(0.45, 2.6, dist);
+	float nearF = (kind < 0.5 || kind > 3.5) ? smoothstep(1.2, 9.0, dist) : nearGlow;
 	vUv = corner;
 	vP = vec4(kind, tt, along / max(rad, 1e-4), (1.0 - fogF) * nearF);
 	vCol = col * inten;
@@ -149,7 +160,7 @@ void main() {
 
 /**
  * Create the exhaust renderer for one craft.
- * o: { nozzles:[{x,y,z,r}], accent:Color, hot?:Color, object3D, quality, reduceMotion }
+ * o: { nozzles:[{x,y,z,r}], accent:Color, hot?:Color, object3D, quality, reduceMotion, isPlayer }
  */
 export function createExhaust(ctx, o) {
   const uw = ctx.uw;
@@ -174,6 +185,7 @@ export function createExhaust(ctx, o) {
     uTime: { value: 0 }, uCraftM: { value: new THREE.Matrix4() }, uFlame: { value: new THREE.Vector4(1.6, 1, 0, 0) },
     uAccent: { value: o.accent.clone() }, uHot: { value: o.hot ? o.hot.clone() : new THREE.Color(1.0, 0.92, 0.8) },
     uUwDensity: uw && uw.state ? uw.state.uniforms.uUwDensity : { value: 0.01 }, uStun: { value: 0 },
+    uNearG: { value: o.isPlayer ? new THREE.Vector3(1.2, 4.5, 0.22) : new THREE.Vector3(2.0, 7.5, 0.14) },   // rivals fade earlier: they pass close to the lens
   };
   const mat = new THREE.ShaderMaterial({
     name: 'DeepwakeExhaust', vertexShader: VS, fragmentShader: FS, uniforms: U,

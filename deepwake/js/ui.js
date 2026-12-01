@@ -53,6 +53,33 @@ const TIPS_BY_INPUT = {
   pad: ['Hold B or the left trigger to brake into tight chicanes, then boost out of the exit.', 'Hold the Back button for a moment to restart the race.', 'Press Y to switch between chase, close and cockpit cameras.'],
 };
 
+// Controls legend (one list per input device; CSS shows the one matching the active device). Used by the pause menu and the settings screen.
+const LEGEND_HTML =
+  '<div class="dw-legend" role="group" aria-label="Controls">' +
+    '<ul class="lg lg--kb">' +
+      '<li><span class="lg-k"><kbd>&larr;</kbd><kbd>&rarr;</kbd><kbd>&uarr;</kbd><kbd>&darr;</kbd><i>or</i><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></span><span class="lg-v">Steer</span></li>' +
+      '<li><span class="lg-k"><kbd>Space</kbd></span><span class="lg-v">Boost</span></li>' +
+      '<li><span class="lg-k"><kbd>Shift</kbd></span><span class="lg-v">Brake</span></li>' +
+      '<li><span class="lg-k"><kbd>C</kbd></span><span class="lg-v">Camera</span></li>' +
+      '<li><span class="lg-k"><kbd>R</kbd> hold</span><span class="lg-v">Restart</span></li>' +
+      '<li><span class="lg-k"><kbd>P</kbd><i>or</i><kbd>Esc</kbd></span><span class="lg-v">Pause</span></li>' +
+      '<li><span class="lg-k"><kbd>M</kbd></span><span class="lg-v">Mute</span></li>' +
+    '</ul>' +
+    '<ul class="lg lg--touch">' +
+      '<li><span class="lg-v">Drag the left side to steer</span></li>' +
+      '<li><span class="lg-v">Hold BOOST to speed up</span></li>' +
+      '<li><span class="lg-v">Hold BRAKE to slow down</span></li>' +
+    '</ul>' +
+    '<ul class="lg lg--pad">' +
+      '<li><span class="lg-k"><kbd>L-stick</kbd></span><span class="lg-v">Steer</span></li>' +
+      '<li><span class="lg-k"><kbd>A</kbd><i>or</i><kbd>RT</kbd></span><span class="lg-v">Boost</span></li>' +
+      '<li><span class="lg-k"><kbd>B</kbd><i>or</i><kbd>LT</kbd></span><span class="lg-v">Brake</span></li>' +
+      '<li><span class="lg-k"><kbd>Y</kbd></span><span class="lg-v">Camera</span></li>' +
+      '<li><span class="lg-k"><kbd>Start</kbd></span><span class="lg-v">Pause</span></li>' +
+      '<li><span class="lg-k"><kbd>Back</kbd> hold</span><span class="lg-v">Restart</span></li>' +
+    '</ul>' +
+  '</div>';
+
 const FALLBACK_BIOME = {
   shallows: { near: '#43dbe0', far: '#0a5f86', accent: '#ffd166', glow: '#38f2ff' },
   fleet: { near: '#2e8fb0', far: '#06223a', accent: '#ffb347', glow: '#5fe3c8' },
@@ -236,6 +263,8 @@ export function createUI({ root, tracks = [], storage, handlers = {} }) {
           '<div class="dw-slider"><input type="range" min="0" max="100" step="5" aria-labelledby="dw-l-m" data-set="music"><output></output></div></div>' +
         '<div class="dw-row"><div class="dw-row-label" id="dw-l-s">Sound effects</div>' +
           '<div class="dw-slider"><input type="range" min="0" max="100" step="5" aria-labelledby="dw-l-s" data-set="sfx"><output></output></div></div>' +
+        '<div class="dw-row"><div class="dw-row-label" id="dw-l-mu">Mute all sound<small>Also on the M key</small></div>' +
+          '<button type="button" class="dw-switch" role="switch" aria-labelledby="dw-l-mu" data-set="muted"><i></i><span class="dw-switch-txt"></span></button></div>' +
         '<div class="dw-row"><div class="dw-row-label" id="dw-l-i">Invert vertical steering<small>Push up to dive</small></div>' +
           '<button type="button" class="dw-switch" role="switch" aria-labelledby="dw-l-i" data-set="invertY"><i></i><span class="dw-switch-txt"></span></button></div>' +
         '<div class="dw-row"><div class="dw-row-label" id="dw-l-r">Reduce motion<small>Calmer camera, no streak effects</small></div>' +
@@ -244,6 +273,10 @@ export function createUI({ root, tracks = [], storage, handlers = {} }) {
           '<div class="dw-slider"><input type="range" min="70" max="140" step="5" aria-labelledby="dw-l-t" data-set="touchSize"><output></output></div></div>' +
         '<div class="dw-row"><div class="dw-row-label" id="dw-l-f">Show FPS</div>' +
           '<button type="button" class="dw-switch" role="switch" aria-labelledby="dw-l-f" data-set="showFps"><i></i><span class="dw-switch-txt"></span></button></div>' +
+        '<div class="dw-help"><div class="dw-sect"><span>HOW TO PLAY</span></div>' +
+          '<p>Race 3 laps against five rivals. Fly through boost rings for a speed surge and collect pearls to fill your boost meter. Walls and obstacles slow you down, so hold a clean line.</p>' +
+          LEGEND_HTML +
+        '</div>' +
       '</div>' +
       '<footer class="dw-panel-foot"><button type="button" class="dw-btn dw-btn--primary" data-act="back"><span class="dw-btn-in"><span class="dw-btn-label">DONE</span></span></button></footer>' +
     '</div>';
@@ -279,30 +312,7 @@ export function createUI({ root, tracks = [], storage, handlers = {} }) {
         '<button type="button" class="dw-btn dw-btn--ghost" data-act="settings"><span class="dw-btn-in"><span class="dw-btn-ico">' + ICONS.gear + '</span><span class="dw-btn-label">SETTINGS</span></span></button>' +
         '<button type="button" class="dw-btn dw-btn--danger" data-act="quit"><span class="dw-btn-in"><span class="dw-btn-ico">' + ICONS.menu + '</span><span class="dw-btn-label">QUIT TO MENU</span></span></button>' +
       '</div>' +
-      '<div class="dw-legend" role="group" aria-label="Controls">' +
-        '<ul class="lg lg--kb">' +
-          '<li><span class="lg-k"><kbd>&larr;</kbd><kbd>&rarr;</kbd><kbd>&uarr;</kbd><kbd>&darr;</kbd><i>or</i><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></span><span class="lg-v">Steer</span></li>' +
-          '<li><span class="lg-k"><kbd>Space</kbd></span><span class="lg-v">Boost</span></li>' +
-          '<li><span class="lg-k"><kbd>Shift</kbd></span><span class="lg-v">Brake</span></li>' +
-          '<li><span class="lg-k"><kbd>C</kbd></span><span class="lg-v">Camera</span></li>' +
-          '<li><span class="lg-k"><kbd>R</kbd> hold</span><span class="lg-v">Restart</span></li>' +
-          '<li><span class="lg-k"><kbd>P</kbd><i>or</i><kbd>Esc</kbd></span><span class="lg-v">Pause</span></li>' +
-          '<li><span class="lg-k"><kbd>M</kbd></span><span class="lg-v">Mute</span></li>' +
-        '</ul>' +
-        '<ul class="lg lg--touch">' +
-          '<li><span class="lg-v">Drag the left side to steer</span></li>' +
-          '<li><span class="lg-v">Hold BOOST to speed up</span></li>' +
-          '<li><span class="lg-v">Hold BRAKE to slow down</span></li>' +
-        '</ul>' +
-        '<ul class="lg lg--pad">' +
-          '<li><span class="lg-k"><kbd>L-stick</kbd></span><span class="lg-v">Steer</span></li>' +
-          '<li><span class="lg-k"><kbd>A</kbd><i>or</i><kbd>RT</kbd></span><span class="lg-v">Boost</span></li>' +
-          '<li><span class="lg-k"><kbd>B</kbd><i>or</i><kbd>LT</kbd></span><span class="lg-v">Brake</span></li>' +
-          '<li><span class="lg-k"><kbd>Y</kbd></span><span class="lg-v">Camera</span></li>' +
-          '<li><span class="lg-k"><kbd>Start</kbd></span><span class="lg-v">Pause</span></li>' +
-          '<li><span class="lg-k"><kbd>Back</kbd> hold</span><span class="lg-v">Restart</span></li>' +
-        '</ul>' +
-      '</div>' +
+      LEGEND_HTML +
     '</div>';
   screens.pause = sPause;
 

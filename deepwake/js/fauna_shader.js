@@ -378,7 +378,8 @@ void main() {
   float a = cover;
   #ifdef USE_FOG
     float ff = 1.0 - exp(-fogDensity * vFogDepth);
-    rgb *= (1.0 - ff); a *= (1.0 - ff);
+    float nf = smoothstep(1.2, 6.0, vFogDepth);          // near-camera guard: a bell that the camera brushes past fades out instead of flooding the screen
+    rgb *= (1.0 - ff) * nf; a *= (1.0 - ff) * nf;
   #endif
   gl_FragColor = vec4(rgb, a);
 }
@@ -446,7 +447,7 @@ void main() {
   vec3 rgb = (uColA * 3.2 + vec3(0.6)) * core + uColB * halo * 0.85;
   rgb *= uJ.x * (0.65 + 0.5 * vPulse);
   #ifdef USE_FOG
-    rgb *= exp(-fogDensity * vFogDepth);
+    rgb *= exp(-fogDensity * vFogDepth) * smoothstep(1.5, 7.0, vFogDepth);   // near-camera guard
   #endif
   gl_FragColor = vec4(rgb, 1.0);
 }
@@ -527,7 +528,7 @@ void main() {
   float g = exp(-r2 * 4.5) + 0.35 * (1.0 - r2) * (1.0 - r2);
   vec3 rgb = vC * g * vA;
   #ifdef USE_FOG
-    rgb *= exp(-fogDensity * vFogDepth);
+    rgb *= exp(-fogDensity * vFogDepth) * smoothstep(1.5, 7.0, vFogDepth);   // near-camera guard
   #endif
   gl_FragColor = vec4(rgb, 1.0);
 }

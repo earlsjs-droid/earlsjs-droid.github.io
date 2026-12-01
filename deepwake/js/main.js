@@ -91,6 +91,7 @@ try {
 
 function applySettings() {
   safeAudio(() => audio.setVolumes({ master: 1, music: S.music, sfx: S.sfx }));
+  safeAudio(() => audio.setMuted(!!S.muted));
   input.setInvertY(!!S.invertY);
   if (input.setTouchScale) input.setTouchScale(S.touchSize);
   if (G.engine && URLP.q === null) {
@@ -223,13 +224,14 @@ function launchRace(botMod) {
 
 /** first-time control hints (first two races only); shown from the tick on game time so they never fire late or out of order */
 function prepareHints() {
-  G.hintA = G.hintB = null; G.gridHold = 1.0;
+  G.hintA = G.hintB = G.hintC = G.hintD = null; G.gridHold = 1.0;
   if ((S.hints | 0) >= 2) return;
   G.gridHold = 1.9;
   Object.assign(S, storage.setSettings({ hints: (S.hints | 0) + 1 }));
   if (input.usingTouch) { G.hintA = 'DRAG THE LEFT SIDE TO STEER'; G.hintB = 'HOLD BOOST FOR A SPEED BURST'; }
   else if (input.usingGamepad) { G.hintA = 'LEFT STICK STEERS'; G.hintB = 'A BOOST  \u00b7  B BRAKE'; }
   else { G.hintA = 'ARROWS / WASD TO STEER'; G.hintB = 'SPACE BOOST  \u00b7  SHIFT BRAKE'; }
+  G.hintC = 'RINGS GIVE A SPEED SURGE'; G.hintD = 'PEARLS FILL THE BOOST METER';   // the goal, shown just after GO (the loading tips are skipped when the world is already built)
 }
 
 function onGo() {
@@ -300,7 +302,7 @@ function restartRace() {
   const race = engine.world.race;
   race.restart();                                // emits 'restart' -> visuals reset
   engine.rig.snap(race.racers[0]);
-  G.hintA = G.hintB = null; G.gridHold = 1.0;
+  G.hintA = G.hintB = G.hintC = G.hintD = null; G.gridHold = 1.0;
   engine.directorStart('grid', { duration: G.gridHold + 2.4 });
   G.gridT = 0; G.finishT = 0; G.hudBoost = race.racers[0].boost; G.lastNow = 0;
   if (G.botOn && G.bot) G.bot = null;
@@ -361,6 +363,7 @@ function handleFlags(f) {
   if (f.mute) {
     const m = !audio.muted;
     safeAudio(() => audio.setMuted(m));
+    Object.assign(S, storage.setSettings({ muted: m }));          // remembered, and the settings switch shows it
     if (G.state !== 'title' && G.state !== 'results') ui.flash(m ? 'SOUND OFF' : 'SOUND ON', 'info');
   }
   const engine = G.engine;
@@ -404,6 +407,8 @@ function tick(dt, rawMs, inputOverride, fast) {
       updateHUD(dt, world);
       break;
     case 'racing':
+      if (G.hintC && G.stateT > 1.6) { ui.flash(G.hintC, 'info', 'hint'); G.hintC = null; }
+      else if (G.hintD && !G.hintC && G.stateT > 4.0) { ui.flash(G.hintD, 'info', 'hint'); G.hintD = null; }
       engine.frame(dt, true, inp, rawMs, !fast);
       updateHUD(dt, world); driveAudio(dt, world);
       break;

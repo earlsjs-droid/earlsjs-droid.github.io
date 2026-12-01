@@ -129,7 +129,7 @@ float hash11( float p ) { p = fract( p * 0.1031 ); p *= p + 33.33; p *= p + p; r
 // as authored — ACES' toe crushes deep-water blues), smooth hue-preserving shoulder + gentle desaturation for HDR glows.
 vec3 tonemap( vec3 color ) {
 	const float startCompression = 0.8 - 0.04;
-	const float desaturation = 0.15;
+	const float desaturation = 0.10;   // (0.15 pulled coloured neon highlights to white too early in the dark biomes)
 	float x = min( color.r, min( color.g, color.b ) );
 	float offset = x < 0.08 ? x - 6.25 * x * x : 0.04;
 	color -= offset;
@@ -283,7 +283,7 @@ class KawaseBloomPass extends Pass {
     this.width = 4; this.height = 4;
     this.fsq = new FullScreenQuad(null);
     this.prefilter = makeFsMaterial(PREFILTER_FRAG, {
-      tSrc: { value: null }, uHalf: { value: new THREE.Vector2() }, uThreshold: { value: 0.7 }, uKnee: { value: 0.35 }, uClampMax: { value: 24 },
+      tSrc: { value: null }, uHalf: { value: new THREE.Vector2() }, uThreshold: { value: 0.7 }, uKnee: { value: 0.35 }, uClampMax: { value: 5 },   // 5: stacked additive glows (thrusters, pearl pops, rings) sum to HDR 10-20; unclamped they bloom into screen-sized white discs
     });
     this.down = makeFsMaterial(DOWN_FRAG, { tSrc: { value: null }, uHalf: { value: new THREE.Vector2() } });
     this.up = makeFsMaterial(UP_FRAG, { tSrc: { value: null }, uHalf: { value: new THREE.Vector2() }, uScatter: { value: 0.75 } }, {

@@ -196,7 +196,7 @@ export function createCameraRig({ camera, track, settings = {} }) {
     kick(a = 0.5) { S.kick = Math.min(1, S.kick + a); },
     shake(a = 0.3) { S.trauma = Math.min(1, S.trauma + a); },
     get trauma() { return S.trauma; },
-    /** dev/tuning: patch the parameters of a mode at runtime, e.g. rig.tune('chase', { back: 7, fov: 66 }) */
+    /** tuning hook: patch the parameters of a mode at runtime, e.g. rig.tune('chase', { back: 7, fov: 66 }) */
     tune(m, patch) { if (MODES[m]) Object.assign(MODES[m], patch); return MODES[m]; },
   };
   return rig;

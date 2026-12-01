@@ -103,7 +103,7 @@ void main() {
 		vp.xy += corner * sz;
 	}
 	float fogF = 1.0 - exp(-uUwDensity * dist);
-	float nearF = smoothstep(0.3, 1.8, dist);
+	float nearF = smoothstep(0.9, 3.8, dist);          // (bursts at a rival / ring that the camera is about to fly through must not flood the screen)
 	vUv = corner;
 	vK = vec4(kind, ph, seed, (1.0 - fogF) * nearF);
 	vC = vec4(col * inten, stretch);

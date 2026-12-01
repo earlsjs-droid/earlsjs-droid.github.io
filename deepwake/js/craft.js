@@ -41,7 +41,7 @@ export function createCraft(ctx, opts = {}) {
   glassMesh.renderOrder = 6;
   rig.add(hullMesh, glassMesh);
 
-  const exhaust = createExhaust(ctx, { nozzles: pack.nozzles, accent: hull.U.uGlowCol.value, object3D, quality });
+  const exhaust = createExhaust(ctx, { nozzles: pack.nozzles, accent: hull.U.uGlowCol.value, object3D, quality, isPlayer: !!opts.isPlayer });
   object3D.add(exhaust.mesh);
 
   // smoothed state

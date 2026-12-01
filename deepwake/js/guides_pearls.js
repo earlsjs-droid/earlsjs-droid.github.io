@@ -24,12 +24,15 @@ void main() {
 	if (iData.y > -500.0 && age >= 0.0) {
 		// collect: quick swell + brightening, then gone (the sparkle burst takes over)
 		float t = clamp(age / 0.2, 0.0, 1.0);
-		scale = (1.0 + 1.2 * t) * (1.0 - t * t);
+		scale = (1.0 + 0.8 * t) * (1.0 - t * t);
 		pop = 1.0 - t;
 		if (age > 0.2) scale = 0.0;
 	}
 	float rs = uTime - iData.z;                         // respawn pop-in
 	if (rs < 0.5) scale *= smoothstep(0.0, 0.5, max(rs, 0.0)) * (1.0 + 0.25 * sin(clamp(rs, 0.0, 0.5) * 6.2831853));
+	// near-camera guard: a pearl the camera flies past would otherwise fill the screen with a bloomed white ball, so it shrinks away
+	// between ~7.5 m and ~2 m (the pearls the player is about to collect are 8+ m from the chase camera: untouched)
+	scale *= smoothstep(2.0, 7.5, length(c - cameraPosition));
 	if (scale <= 0.001) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
 	c.y += sin(uTime * 1.7 + ph) * 0.16;                // bob
 	vec3 n = normalize(position);
@@ -68,7 +71,7 @@ void main() {
 	col += vec3(1.0) * pow(max(dot(n, hv), 0.0), 40.0) * 2.0;
 	// soft inner glow so pearls read as little lights
 	col += uTint * (0.3 + 0.3 * pow(ndv, 3.0));
-	col = col * (0.62 + 0.45 * uGain + vPop * 2.2);
+	col = col * (0.62 + 0.45 * uGain + vPop * 1.2) * mix(0.55, 1.0, smoothstep(2.5, 9.0, dist));   // dimmer when close (bloom guard)
 	float f = 1.0 - exp(-uDensity * uFogK * dist);
 	col = mix(col, uFog, f * 0.85);
 	col = mix(col, uFog, smoothstep(uFar * 0.8, uFar, dist));
@@ -172,8 +175,8 @@ void main() {
 	// star flare (4 rays), fast
 	float ang = atan(vUv.y, vUv.x) + vSeed * 6.28;
 	float rays = pow(abs(cos(ang * 2.0)), 24.0) + 0.5 * pow(abs(cos(ang * 2.0 + 0.785)), 40.0);
-	float star = rays * exp(-r * 4.2) * (1.0 - smoothstep(0.0, 0.55, t));
-	float core = exp(-r * r * 40.0) * (1.0 - smoothstep(0.0, 0.35, t)) * 1.6;
+	float star = rays * exp(-r * 4.2) * (1.0 - smoothstep(0.0, 0.55, t)) * 0.85;
+	float core = exp(-r * r * 40.0) * (1.0 - smoothstep(0.0, 0.35, t)) * 1.0;
 	// glints flying outward
 	float gl = 0.0;
 	for (int i = 0; i < 7; i++) {
@@ -244,7 +247,7 @@ export function createPearls(env) {
   sg.setAttribute('iBurst2', new THREE.InstancedBufferAttribute(b2Arr, 4).setUsage(THREE.DynamicDrawUsage));
   const sparkMat = premulBlend(new THREE.ShaderMaterial({
     vertexShader: SPARK_VS, fragmentShader: SPARK_FS,
-    uniforms: { uTime: shared.uTime, uTint: { value: new THREE.Color('#a8ecff') }, uHot: { value: new THREE.Color('#ffffff').multiplyScalar(2.2) } },
+    uniforms: { uTime: shared.uTime, uTint: { value: new THREE.Color('#a8ecff') }, uHot: { value: new THREE.Color('#ffffff').multiplyScalar(1.7) } },
   }));
   const sparks = new THREE.InstancedMesh(sg, sparkMat, POOL);
   sparks.frustumCulled = false; sparks.renderOrder = 23; sparks.name = 'guides:sparkles';
@@ -269,7 +272,7 @@ export function createPearls(env) {
       // burst at the (bobbing) pearl position
       const o = id * 16;
       const x = mats[o + 12], y = mats[o + 13] + Math.sin(time * 1.7 + data[id * 4] * TAU) * 0.16, z = mats[o + 14];
-      burstAt(x, y, z, 2.1, 0, time);
+      burstAt(x, y, z, 1.8, 0, time);
       return true;
     },
     burstAt,

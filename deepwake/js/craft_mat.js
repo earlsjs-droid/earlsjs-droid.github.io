@@ -197,6 +197,12 @@ const HULL_FS_CAUS = /* glsl */`
 const HULL_FS_BODY = /* glsl */`
 #include <emissivemap_fragment>
 {
+	// near-camera screen-door fade: a rival that overtakes right through the camera dissolves (interleaved-gradient dither) instead of
+	// filling the view with one giant hull. Fully solid beyond 3.2 m (the own craft is 5-10 m from every gameplay camera).
+	float dwND = length(vViewPosition);
+	if (dwND < 3.2 && smoothstep(0.7, 3.2, dwND) < fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))))) discard;
+}
+{
 	float mA = dwCrisp(vL.x), mT = dwCrisp(vL.y), mW = dwCrisp(vL.z), mP = dwCrisp(vL.w);
 	float topness = clamp(vObjN.y * 0.5 + 0.5, 0.0, 1.0);
 	vec3 col = uColor * mix(0.80, 1.06, topness);
@@ -223,7 +229,7 @@ const HULL_FS_BODY = /* glsl */`
 	em += uGlowCol * eS * (2.6 + 1.8 * uBoost) * pul * uEmK;
 	em += uUnderCol * eU * (2.3 + 1.4 * uBoost) * (0.82 + 0.18 * sin(uCTime * 2.0 - vObj.z * 2.0)) * uEmK;
 	em += vec3(0.75, 0.95, 1.0) * eI * (0.9 + 2.2 * (0.5 + 0.5 * sin(uCTime * (4.0 + 9.0 * uBoost) + vObj.x * 3.0)));
-	em += mix(uGlowCol, vec3(1.0, 0.92, 0.8), 0.45 + 0.4 * uBoost) * eH * (1.8 + 3.4 * uBoost);
+	em += mix(uGlowCol, vec3(1.0, 0.92, 0.8), 0.28 + 0.22 * uBoost) * eH * (1.6 + 2.5 * uBoost);   // (was 0.45+0.4 / 1.8+3.4: nacelles read as white blobs in the dark biomes)
 
 	// stun: flickering lights + crawling electric arcs
 	float flick = step(0.35, dwHash(floor(uCTime * 14.0) + floor(vObj.z * 1.5)));
@@ -239,6 +245,9 @@ const HULL_FS_BODY = /* glsl */`
 	float band = pow(0.5 + 0.5 * sin(vObj.z * 2.5 - uCTime * 9.0), 3.0);
 	em += vec3(0.5, 0.9, 1.0) * uDraft * fres * (0.4 + 1.3 * band) * 1.7;
 	em += uGlowCol * (uBoost * fres * 0.75 + pow(fres, 2.5) * 0.5);
+	// near-camera guard: a rival that passes within a few metres of the lens must not turn into a bloomed white shape
+	// (the chase camera sits 7-10 m behind the own craft: factor ~1 there)
+	em *= mix(0.2, 1.0, smoothstep(1.5, 7.0, length(vViewPosition)));
 	totalEmissiveRadiance += em;
 }
 `;
@@ -306,7 +315,7 @@ export function createHullMaterial(ctx, o) {
       .replace('#include <emissivemap_fragment>', HULL_FS_BODY)
       .replace('#include <lights_fragment_end>', HULL_FS_CAUS);
   };
-  mat.customProgramCacheKey = () => 'dwHull-v4';
+  mat.customProgramCacheKey = () => 'dwHull-v6';
   if (ctx.uw && ctx.uw.patchMaterial) ctx.uw.patchMaterial(mat, { caustics: true, absorb: false });
   // share the underwater module's live caustic uniforms (texture, strength, sun colour) by reference
   const uu = ctx.uw && ctx.uw.state && ctx.uw.state.uniforms;
@@ -338,10 +347,10 @@ export function createGlassMaterial(ctx, o) {
 	float fr = pow(1.0 - clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0), 2.3);
 	float sweep = pow(0.5 + 0.5 * sin(vViewPosition.y * 3.0 - vViewPosition.x * 5.0 + uCTime * 1.5), 12.0);
 	totalEmissiveRadiance += uRim * (fr * (1.8 + 1.2 * uBoost) + sweep * 0.25) + uHud * 0.10;
-	diffuseColor.a = clamp(opacity + fr * 0.65, 0.0, 1.0);
+	diffuseColor.a = clamp(opacity + fr * 0.65, 0.0, 1.0) * smoothstep(0.7, 3.2, length(vViewPosition));   // near-camera fade (see the hull)
 }`);
   };
-  mat.customProgramCacheKey = () => 'dwGlass-v1';
+  mat.customProgramCacheKey = () => 'dwGlass-v2';
   if (ctx.uw && ctx.uw.patchMaterial) ctx.uw.patchMaterial(mat, { caustics: false, absorb: true });
   return { material: mat, U };
 }

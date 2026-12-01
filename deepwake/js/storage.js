@@ -16,7 +16,7 @@ function prefersReducedMotion() {
 
 function defaultSettings() {
   return {
-    quality: 'auto', difficulty: 'normal', music: 0.7, sfx: 0.9,
+    quality: 'auto', difficulty: 'normal', music: 0.7, sfx: 0.9, muted: false,
     reduceMotion: prefersReducedMotion(), invertY: false, touchSize: 1, showFps: false,
     lastTrack: 0,                     // UI convenience: last selected circuit index
     camMode: 'chase',                 // camera.js: 'chase' | 'near' | 'cockpit'
@@ -32,6 +32,7 @@ function sanitizeSettings(src, base) {
   if (DIFFICULTIES.includes(src.difficulty)) s.difficulty = src.difficulty;
   if (isNum(src.music)) s.music = clamp(src.music, 0, 1);
   if (isNum(src.sfx)) s.sfx = clamp(src.sfx, 0, 1);
+  if (typeof src.muted === 'boolean') s.muted = src.muted;
   if (typeof src.reduceMotion === 'boolean') s.reduceMotion = src.reduceMotion;
   if (typeof src.invertY === 'boolean') s.invertY = src.invertY;
   if (isNum(src.touchSize)) s.touchSize = clamp(src.touchSize, 0.6, 1.6);

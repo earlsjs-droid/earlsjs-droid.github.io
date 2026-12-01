@@ -4,8 +4,8 @@
 // never zippers, however abruptly the game state changes.
 import { clamp, hasFinite } from './audio_dsp.js';
 
-export const ENGINE_TRIM = 0.62;      // overall engine level (calibrated by dev/audio.html: ~ -24 dBFS RMS at cruise)
-/** Per-layer mix trims (calibrated with dev/audio.html; mutable so the test bench can solo layers). */
+export const ENGINE_TRIM = 0.62;      // overall engine level (calibrated to ~ -24 dBFS RMS at cruise)
+/** Per-layer mix trims (mutable so a test bench can solo layers). */
 export const ENGINE_MIX = { whine: 0.87, fm: 0.4, rumble: 0.158, sub: 0.114, rush: 2.24, boost: 0.85, roar: 0.55, shimmer: 0.9, scrape: 2.4, squeal: 1.9 };
 
 export function createEngine(rig, t0 = rig.ctx.currentTime) {
