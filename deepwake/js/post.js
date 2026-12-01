@@ -13,6 +13,7 @@ import * as THREE from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { Pass, FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
+import { pickDeviceTier } from './quality.js';
 
 const clamp = (x, a, b) => (x < a ? a : x > b ? b : x);
 const finite = (x, d = 0) => (Number.isFinite(x) ? x : d);
@@ -410,6 +411,10 @@ const QUALITY_CFG = [
   { samples: 4, levels: 6, firstDiv: 2, taps: 6, grain: 0.012 },   // HIGH
 ];
 
+// MSAA on an RGBA16F target is the single most expensive part of MED (SwiftShader: scene pass -44 % without it) and costs a phone twice the
+// colour/depth bandwidth plus a resolve; phones therefore use the FXAA-lite path of the grade pass below HIGH. HIGH (never reached on phones) keeps MSAA.
+const PHONE_NO_MSAA = (() => { try { return !!pickDeviceTier().phone; } catch (e) { return false; } })();
+
 export function createPost({ THREE: _T, renderer, scene, camera, biome, quality = 2, settings = {} } = {}) {
   const ext = renderer.extensions;
   const floatOK = !!(renderer.capabilities.isWebGL2 !== false && (ext.has('EXT_color_buffer_float') || ext.has('EXT_color_buffer_half_float')));
@@ -480,7 +485,7 @@ export function createPost({ THREE: _T, renderer, scene, camera, biome, quality 
     const c = QUALITY_CFG[qi];
     post.quality = qi;
     if (!composer) return;
-    const samples = Math.min(c.samples, maxSamples);
+    const samples = Math.min(PHONE_NO_MSAA && qi < 2 ? 0 : c.samples, maxSamples);
     for (const rt of [composer.renderTarget1, composer.renderTarget2]) {
       if (rt.samples !== samples) { rt.samples = samples; rt.dispose(); }
     }

@@ -14,10 +14,14 @@ export function createEvents(h) {
   const fr = new TrackFrame();
   let lastScrapeSfx = -9, lastPosFlash = -9, lastRingFlashStreak = 0, lastHitFlash = -9;
   const noop = () => {};
+  let lastW = null, epoch = 0;     // epoch: bumped on every restart so delayed messages of the old run never show
 
+  // (exceptions thrown in here are caught and reported once by race_physics World.emit, so the simulation never aborts half-way)
   function handle(e) {
     const w = h.world();
     if (!w || !e) return;
+    // the throttles below compare against w.clock, which restarts at 0 in every new world: forget the previous circuit's timestamps
+    if (w !== lastW) { lastW = w; lastScrapeSfx = lastPosFlash = lastHitFlash = -9; lastRingFlashStreak = 0; }
     const demo = w.demo;
     const racer = e.racer;
     const mine = !!(racer && racer.isPlayer) && !demo;
@@ -42,6 +46,7 @@ export function createEvents(h) {
         break;
       }
       case 'restart': {
+        epoch++;
         w.resetVisuals();
         lastRingFlashStreak = 0;
         h.flow.onRaceRestart();
@@ -143,7 +148,7 @@ export function createEvents(h) {
         guides.resetLap();
         if (e.finalNext) { audio.sfx('finalLap'); ui.flash('FINAL LAP', 'gold', 'lap'); }
         else { audio.sfx('lap'); ui.flash('LAP ' + (e.lap + 1) + ' / ' + laps, 'good', 'lap'); }
-        if (e.best && e.lap >= 2) setTimeout(() => ui.flash('NEW BEST LAP', 'good', 'lapbest'), 650);
+        if (e.best && e.lap >= 2) { const race0 = w.race, ep = epoch; setTimeout(() => { if (h.world() === w && w.race === race0 && ep === epoch && !w.demo && !w.disposed) ui.flash('NEW BEST LAP', 'good', 'lapbest'); }, 650); }   // (not after a quit / restart)
         break;
       }
       case 'overtake': {

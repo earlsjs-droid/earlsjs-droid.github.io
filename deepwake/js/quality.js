@@ -3,7 +3,7 @@
 //   const q = createQuality({ apply: (tier) => ..., setScale: (s) => ..., mode: 'auto' | 0 | 1 | 2 });
 //   q.update(frameMs, active)       // call once per rendered frame (active=false during countdown / pause / menus -> no adaptation)
 //
-// Adaptation: if the frame-time EMA stays above ~22 ms for 1.5 s the render scale steps down by 0.08 (floor 0.62); at the floor the
+// Adaptation: if the frame-time EMA stays above ~22 ms for 1.5 s the render scale steps down by 0.08 (floor 0.62; 0.14 steps after 0.8 s when the EMA is above 34 ms); at the floor the
 // tier drops (scale restored to 0.85). If it stays below ~12 ms for 6 s the scale steps back up, then the tier. Cooldowns and a
 // "ban" on a tier that was just left again keep it from oscillating; tier changes are >= 4 s apart (env rebuilds chunks).
 
@@ -71,9 +71,11 @@ export function createQuality({ apply, setScale, mode = 'auto', settings = {} })
       if (S.ema > 22) { S.lowT += dt; S.highT = 0; }
       else if (S.ema < 12) { S.highT += dt; S.lowT = 0; }
       else { S.lowT = 0; S.highT = 0; }
-      if (S.lowT > 1.5 && S.cool <= 0) {
+      // A clearly struggling device (EMA > 34 ms, i.e. < 30 fps) reacts faster and in bigger steps: 1.0 -> 0.62 in ~4.5 s instead of ~13 s
+      const severe = S.ema > 34;
+      if (S.lowT > (severe ? 0.8 : 1.5) && S.cool <= 0) {
         S.lowT = 0;
-        if (S.scale > MIN_SCALE + 1e-3) { commit(S.tier, Math.max(MIN_SCALE, S.scale - 0.08)); S.cool = 1.2; }
+        if (S.scale > MIN_SCALE + 1e-3) { commit(S.tier, Math.max(MIN_SCALE, S.scale - (severe ? 0.14 : 0.08))); S.cool = severe ? 0.7 : 1.2; }
         else if (S.tier > 0 && S.sinceTier > 4) {
           if (S.clock - S.lastUp < 25) S.bans[S.tier] = true;      // we just climbed to this tier and it does not hold: stay below it
           commit(S.tier - 1, 0.85); S.sinceTier = 0; S.cool = 4; S.ema = 17;

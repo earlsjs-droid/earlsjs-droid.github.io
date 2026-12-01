@@ -76,6 +76,7 @@ body {
   -webkit-tap-highlight-color: transparent;
   -webkit-touch-callout: none;
   user-select: none; -webkit-user-select: none;
+  touch-action: manipulation;                 /* no double-tap zoom on iOS (the canvas and scroll panes set their own touch-action) */
 }
 
 #dw-canvas {
@@ -608,9 +609,9 @@ kbd {
 .hud-dock { position: absolute; left: 50%; bottom: max(var(--sab), 1.4rem); transform: translateX(-50%); width: min(34rem, 42vw); display: flex; flex-direction: column; align-items: stretch; gap: .8rem; }
 .hud-speed { display: flex; align-items: baseline; justify-content: center; gap: 1.2rem; }
 .hud-speed-dg { font: italic 900 8rem/.86 var(--f-display); color: #fff; text-shadow: 0 0 1.8rem rgba(56, 242, 255, .6), 0 .25rem 0 rgba(0, 10, 25, .6); transition: text-shadow .2s; }
-.hud-unit { font: 800 2rem/1 var(--f-display); letter-spacing: .2em; font-style: italic; color: var(--cyan); text-shadow: 0 0 1rem rgba(56, 242, 255, .6); }
+.hud-unit { font: 800 2rem/1 var(--f-display); letter-spacing: .2em; font-style: italic; color: #c8fbff; text-shadow: 0 0 .5rem rgba(0, 18, 38, .85), 0 .1rem 0 rgba(0, 10, 25, .7), 0 0 1rem rgba(56, 242, 255, .6); }
 .hud-boost { display: flex; align-items: center; gap: 1.4rem; padding: 0 1rem; }
-.hud-boost .lbl { flex: none; font: 800 max(12px, 1.35rem)/1 var(--f-display); letter-spacing: .24em; color: var(--cyan); text-shadow: 0 0 .8rem rgba(56, 242, 255, .6); }
+.hud-boost .lbl { flex: none; font: 800 max(12px, 1.35rem)/1 var(--f-display); letter-spacing: .24em; color: #d2fcff; text-shadow: 0 0 .5rem rgba(0, 18, 38, .9), 0 .1rem 0 rgba(0, 10, 25, .75), 0 0 .8rem rgba(56, 242, 255, .5); }
 .hud-bar { position: relative; flex: 1; height: 1.5rem; border-radius: .4rem; transform: skewX(-18deg); overflow: hidden;
   background: rgba(2, 14, 26, .78); border: 1px solid rgba(94, 232, 255, .45); box-shadow: 0 0 1.2rem rgba(56, 242, 255, .22); transition: box-shadow .2s, border-color .2s; }
 .hud-bar-fill { position: absolute; inset: 0; transform-origin: 0 50%; transform: scaleX(0); will-change: transform; background: linear-gradient(90deg, #0f9fd0, #38f2ff 62%, #b9fff3); }

@@ -32,6 +32,7 @@
       var gl = null;
       try { gl = c.getContext('webgl2'); } catch (e) {}
       if (!gl) why = 'Your browser or device does not support WebGL 2, which DEEPWAKE needs for 3D graphics.';
+      else { try { var lc = gl.getExtension('WEBGL_lose_context'); if (lc) lc.loseContext(); } catch (e) {} }   // free the probe context (mobile browsers cap live contexts)
     }
   } catch (e) { why = 'Your browser could not start the game.'; }
   window.__dwUnsupported = why || false;

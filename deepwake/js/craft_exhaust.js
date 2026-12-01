@@ -77,7 +77,7 @@ void main() {
 			wd = mat3(uCraftM) * ld;
 		} else {
 			wc = (uCraftM * vec4(aA.xyz, 1.0)).xyz;
-			rad = aC.x * (1.0 + 0.45 * whit) * (0.94 + 0.12 * fl);
+			rad = aC.x * (1.0 + 0.2 * whit) * (0.94 + 0.12 * fl);      // (was 1+0.45*whit: the boosted glow read as a big white blob from the chase camera)
 			halfLen = rad;
 			inten = aD.y * uFlame.y * fl;
 			col = mix(uAccent * 1.2, vec3(1.0, 0.95, 0.9), 0.35 + 0.4 * whit);
@@ -206,7 +206,7 @@ export function createExhaust(ctx, o) {
           aA[b + 3] = t * 0.96; aB[b + 3] = used ? 1 : -1;
           aD[b + 1] = 0.32 * (0.6 + 0.4 * N.r / 0.3);
         } else if (k === DISCS) { aA[b + 3] = 0; aB[b + 3] = 2; aD[b + 1] = 0.55; }
-        else { aA[b + 3] = 0; aB[b + 3] = 3; aC[b] = N.r * 4.2; aD[b + 1] = 0.5; }
+        else { aA[b + 3] = 0; aB[b + 3] = 3; aC[b] = N.r * 3.3; aD[b + 1] = 0.5; }
       }
     }
     attrs.forEach(a => { a.needsUpdate = true; });

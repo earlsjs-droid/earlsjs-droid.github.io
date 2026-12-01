@@ -36,6 +36,8 @@ varying float vEnvSand;
 varying vec3 vEnvPos;
 varying vec3 vEnvNrm;
 vec3 envNoise(vec2 p) { return texture2D(uEnvNoise, p).rgb; }
+// explicit-gradient lookup: legal inside non-uniform branches (the detail octaves below are skipped where their weight is exactly 0)
+vec3 envNoiseG(vec2 p, vec2 dx, vec2 dy) { return textureGrad(uEnvNoise, p, dx, dy).rgb; }
 vec2 envHash22(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973)); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.xx + p3.yz) * p3.zy); }
 // scattered soft dots: one candidate per grid cell, randomly on/off and jittered (no visible lattice)
 float envScatter(vec2 p, float k, float prob, float rad, out float rnd) {
@@ -79,10 +81,25 @@ const FRAG_ALBEDO = /* glsl */`
 	vec3 wB = textureLod(uEnvNoise, mat2(0.8, -0.6, 0.6, 0.8) * e2 * 0.0107, 4.0).rgb;
 	vec2 ew = e2 + (wA.rg - 0.5) * 46.0 + (wB.gb - 0.5) * 26.0;
 	vec3 nMes  = envNoise(mat2(0.97, -0.26, 0.26, 0.97) * ew * 0.043);
-	vec3 nFin  = envNoise(mat2(0.77, 0.64, -0.64, 0.77) * e2 * 0.29);
-	vec3 nGr   = envNoise(mat2(0.54, -0.84, 0.84, 0.54) * e2 * 1.63);
-	vec3 nGr2  = envNoise(mat2(-0.31, 0.95, -0.95, -0.31) * e2 * 2.713 + vec2(0.37, 0.11));
-	vec3 nFin2 = envNoise(mat2(0.34, -0.94, 0.94, 0.34) * e2 * 0.213 + vec2(0.53, 0.29));
+	// Fine / grain octaves only matter inside their distance fade (envFine / envGrain are exactly 0 beyond it), so the taps are skipped
+	// there (0.5 = the texture's mean, i.e. what the mip chain converges to). LOW also drops the second octave of each. Gradients are
+	// taken outside the branches so textureGrad stays well defined.
+	vec2 eDx = dFdx(e2), eDy = dFdy(e2);
+	vec3 nFin = vec3(0.5), nFin2 = vec3(0.5), nGr = vec3(0.5), nGr2 = vec3(0.5);
+	if (envFine > 0.0) {
+		mat2 mF1 = mat2(0.77, 0.64, -0.64, 0.77) * 0.29;
+		nFin = envNoiseG(mF1 * e2, mF1 * eDx, mF1 * eDy);
+		if (uUwQ > 0.5) {
+			mat2 mF2 = mat2(0.34, -0.94, 0.94, 0.34) * 0.213;
+			nFin2 = envNoiseG(mF2 * e2 + vec2(0.53, 0.29), mF2 * eDx, mF2 * eDy);
+		}
+		if (envGrain > 0.0 && uUwQ > 0.5) {
+			mat2 mG1 = mat2(0.54, -0.84, 0.84, 0.54) * 1.63;
+			nGr = envNoiseG(mG1 * e2, mG1 * eDx, mG1 * eDy);
+			mat2 mG2 = mat2(-0.31, 0.95, -0.95, -0.31) * 2.713;
+			nGr2 = envNoiseG(mG2 * e2 + vec2(0.37, 0.11), mG2 * eDx, mG2 * eDy);
+		}
+	}
 	float envSand = clamp(vEnvSand, 0.0, 1.0);
 	float envRock = 1.0 - envSand;
 	// broad tonal patches + mid-scale mottling + fine grain
@@ -169,6 +186,10 @@ export function createSeabed(ctx, shared) {
 
   // ---- material ----------------------------------------------------------------------------------------------
   const noiseTex = shared.noiseTex;
+  // anisotropic filtering multiplies the cost of every one of the ~10 noise taps on the (grazing) seabed: 1x LOW, 2x MED, 4x HIGH
+  const ANISO = [1, 2, 4];
+  const applyAniso = () => { const a = ANISO[quality]; if (noiseTex.anisotropy !== a) { noiseTex.anisotropy = a; noiseTex.needsUpdate = true; } };
+  applyAniso();
   const sunLD = uw.state.sunLightDir;
   const hl = Math.hypot(sunLD.x, sunLD.z) || 1;
   const sunXZ = hl < 0.02 ? [0.7, 0.7] : [sunLD.x / hl, sunLD.z / hl];
@@ -498,6 +519,7 @@ export function createSeabed(ctx, shared) {
       if (qi === quality) return;
       disposeAll();
       quality = qi;
+      applyAniso();
       warmIndices();
     },
     dispose() {

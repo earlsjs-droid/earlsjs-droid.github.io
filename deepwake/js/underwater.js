@@ -72,8 +72,16 @@ function ensureCausticsTexture() {
   if (!state.causticsTexture) {
     state.causticsTexture = makeCausticsTexture(THREE, 256);
     U.uUwCausTex.value = state.causticsTexture;
+    applyCausticsAniso(state.quality);
   }
   return state.causticsTexture;
+}
+/** anisotropic filtering multiplies the cost of every caustic tap on grazing floors: 1x LOW, 2x MED, 4x HIGH */
+function applyCausticsAniso(qi) {
+  const t = state.causticsTexture;
+  if (!t) return;
+  const a = qi === 0 ? 1 : qi === 1 ? 2 : 4;
+  if (t.anisotropy !== a) { t.anisotropy = a; t.needsUpdate = true; }
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -148,6 +156,7 @@ export function setQuality(q) {
   U.uUwQ.value = qi;
   const caus = state.biome && Number.isFinite(state.biome.caustics) ? state.biome.caustics : 0.6;
   U.uUwCaus.value = clamp(caus, 0, 1) * (qi === 0 ? 0.9 : 1.0) * 1.35;
+  applyCausticsAniso(qi);
 }
 
 /** Per render frame: time + camera depth -> fog colour, background, shared uniforms. */
@@ -194,6 +203,8 @@ vec3 uwCaustic(vec2 xz, float t, vec2 dx, vec2 dy) {
 	vec3 a = textureGrad(uUwCausTex, p1, dx * 0.075, dy * 0.075).rgb;
 	mat2 rot = mat2(0.8, -0.6, 0.6, 0.8);
 	vec2 p2 = (rot * xz) * 0.118 + vec2(-t * 0.015, t * 0.021) - w;
+	// LOW: one layer only (the second tap + its gradient maths is ~1/3 of the caustic cost); the mix keeps the contrast close to the 2-layer look
+	if (uUwQ < 0.5) return sqrt(a * (0.4 + 0.6 * a));
 	vec3 b = textureGrad(uUwCausTex, p2, (rot * dx) * 0.118, (rot * dy) * 0.118).rgb;
 	vec3 c = sqrt(a * b);
 	if (uUwQ > 1.5) {

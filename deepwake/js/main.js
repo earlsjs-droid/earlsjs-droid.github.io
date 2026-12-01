@@ -135,17 +135,29 @@ function loadEngine() {
 
 function fatal(e, where) {
   console.error('[deepwake] fatal (' + where + '):', e);
-  if (window.__dwFail) window.__dwFail('DEEPWAKE hit a problem while ' + (where === 'engine' ? 'loading the 3D engine' : 'building the world') + '. Please reload the page.', 'Something went wrong');
+  if (G.failed) return;                                   // the first report wins (a failed engine import is reported again by every caller waiting on it)
+  G.failed = true;
+  // hint '' hides the generic "try a current browser" advice: the browser is fine, a file or the GPU failed (the Try again button reloads)
+  if (window.__dwFail) {
+    if (where === 'engine') window.__dwFail('DEEPWAKE could not load its 3D engine. Check your connection and try again.', 'Couldn\u2019t load DEEPWAKE', '');
+    else window.__dwFail('DEEPWAKE hit a problem while building the world. Please reload the page.', 'Something went wrong', '');
+  }
 }
 
-/** make sure the engine has the world for `trackIndex` (builds it, with optional loading progress) */
+/**
+ * make sure the engine has the world for `trackIndex` (builds it). Safe to call from several places at once: the engine builds one world at a
+ * time, so every caller first waits for the build in flight (e.g. the title's boot build) and then re-checks what is on the engine.
+ * `G.progressCb` is the loading-screen callback of the player's Race press; builds already running report to it too.
+ */
 async function ensureWorld(trackIndex, onProgress) {
+  if (onProgress) G.progressCb = onProgress;
   const engine = await loadEngine();
-  if (G.buildPromise) { try { await G.buildPromise; } catch (e) { /* reported by its owner */ } }
+  while (G.buildPromise) { try { await G.buildPromise; } catch (e) { /* reported by its owner */ } }
   if (engine.world && engine.world.trackIndex === trackIndex) return engine.world;
   fadeWorld(false);
-  G.buildPromise = engine.build(trackIndex, { onProgress });
-  try { await G.buildPromise; } finally { G.buildPromise = null; }
+  const p = engine.build(trackIndex, { onProgress: (text, v) => { if (G.progressCb) G.progressCb(text, v); } });
+  G.buildPromise = p;
+  try { await p; } finally { if (G.buildPromise === p) G.buildPromise = null; }
   return engine.world;
 }
 
@@ -188,8 +200,8 @@ async function beginRace(trackIndex, { difficulty, quality, laps, seed, hookQual
   if (seed !== undefined) G.seed = seed;
   const engine = await loadEngine();
   if (quality !== undefined && quality !== null && (URLP.q === null || hookQuality) && (hookQuality || (quality !== G.qualityPref && quality !== S.quality))) engine.setQualityMode(quality);
-  await ensureWorld(trackIndex, (text, p) => ui.showLoading(text, 0.04 + 0.96 * p));
-  const mk = URLP.bot || G.botOn ? await import('./bot.js') : null;
+  try { await ensureWorld(trackIndex, (text, p) => ui.showLoading(text, 0.04 + 0.96 * p)); } finally { G.progressCb = null; }   // never reopen the loading screen from a later build
+  const mk =URLP.bot || G.botOn ? await import('./bot.js') : null;
   launchRace(mk);
 }
 
@@ -276,6 +288,7 @@ function resumeGame() {
   safeAudio(() => audio.setMuffle(0));
   G.lastNow = 0;                                 // no time jump: the next frame measures from now
   setState(G.pausedFrom || 'racing');
+  ui.showHUD(true);                              // closes the pause / settings menu however resume was triggered (menu button, P key, hook)
   input.setEnabled(true);
 }
 
@@ -300,11 +313,13 @@ function restartRace() {
 
 function quitToTitle() {
   const engine = G.engine;
-  engine.setPaused(false);
   input.setEnabled(false);
   safeAudio(() => { audio.setMuffle(0); audio.stopEngine(); });
-  engine.startRace({ demo: true, seed: engine.world.trackDef.seed });
-  engine.directorStart('attract');
+  if (engine && engine.world && !engine.building) {          // (no world yet / one is being built: nothing to restart, just show the title)
+    engine.setPaused(false);
+    engine.startRace({ demo: true, seed: engine.world.trackDef.seed });
+    engine.directorStart('attract');
+  }
   G.bot = null;
   showTitleScreen();
 }
@@ -445,7 +460,9 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) { pau
 window.addEventListener('blur', () => { if (!G.manual) pauseGame(); });
 
 function onContextLost() {
-  // the engine stops rendering while the context is gone; three.js re-uploads everything lazily if the browser restores it
+  // the engine stops rendering while the context is gone; three.js re-uploads everything lazily if the browser restores it.
+  // Pause a running race so the player lands in the pause menu after the restore instead of in the middle of a corner.
+  if (canPause()) pauseGame();
   if (window.__dwFail) window.__dwFail('The graphics context was lost (the browser or GPU reset it). If it does not come back by itself, reloading fixes it.', 'Graphics reset', '');
 }
 function onContextRestored() {
@@ -547,7 +564,7 @@ const hook = {
   },
   async toTitle() { quitToTitle(); },
   pause() { pauseGame(); }, resume() { resumeGame(); }, restart() { restartRace(); },
-  async build(trackIndex) { await ensureWorld(trackIndex, null); return G.engine.world.trackIndex; },
+  async build(trackIndex) { const w = await ensureWorld(trackIndex); return w.trackIndex; },
   get race() { return G.engine && G.engine.world ? G.engine.world.race : null; },
   get ctx() { return G.engine && G.engine.world ? G.engine.world.ctx : null; },
   get world() { return G.engine ? G.engine.world : null; },

@@ -131,6 +131,8 @@ export async function createEngine({ canvas, settings, ui, audio, flow, qualityM
         director = createDirector({ track: w.track, settings, seed: w.trackDef.seed });
         director.onCut = softCut;
         world = w;
+        // the tier may have changed while the world was building (Settings is open on the title during the boot build): qm.apply found no world to update
+        if (w.quality !== qm.tier) { w.setQuality(qm.tier); resize(true); }
         const p = w.race.racers[0];
         rig.snap(p);
         director.start('attract', w.race.racers, p);

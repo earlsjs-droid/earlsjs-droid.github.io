@@ -273,6 +273,8 @@ function checkPearls(w, r, s0, u0, v0, s1, u1, v1) {
   if (!n || r.finished) return;
   const L = w.L, S = w.pearlS, rad = r._pearlR, rad2 = rad * rad, stamp = r._pearlStamp;
   const lo = s0 - rad, hi = s1 + rad, base = Math.floor(s0 / L) * L;
+  // segPointD2 inlined (per-frame call with 9 double arguments boxes every argument on V8): the segment terms are loop-invariant
+  const sdx = s1 - s0, sdy = u1 - u0, sdz = v1 - v0, sl2 = sdx * sdx + sdy * sdy + sdz * sdz, pU = w.pearlU, pV = w.pearlV;
   for (let shift = -1; shift <= 1; shift++) {
     const off = base + shift * L;
     if (hi < off || lo > off + L) continue;
@@ -281,7 +283,10 @@ function checkPearls(w, r, s0, u0, v0, s1, u1, v1) {
       const ps = off + S[i];
       if (ps > hi) break;
       if (stamp[i] === lapKey) continue;
-      if (segPointD2(s0, u0, v0, s1, u1, v1, ps, w.pearlU[i], w.pearlV[i]) <= rad2) {
+      let st = sl2 > 1e-12 ? ((ps - s0) * sdx + (pU[i] - u0) * sdy + (pV[i] - v0) * sdz) / sl2 : 0;
+      st = st < 0 ? 0 : st > 1 ? 1 : st;
+      const ex = s0 + sdx * st - ps, ey = u0 + sdy * st - pU[i], ez = v0 + sdz * st - pV[i];
+      if (ex * ex + ey * ey + ez * ez <= rad2) {
         stamp[i] = lapKey;
         r.pearls++;
         r.boost = Math.min(w.T.boostMax, r.boost + w.T.pearlEnergy);
@@ -297,6 +302,7 @@ function checkObstacles(w, r, s0, u0, v0, s1, u1, v1) {
   const L = w.L, T = w.T, S = w.obsS;
   const pad = w.obsRMax + CRAFT_R * T.obstacleScale + 0.1;
   const lo = s0 - pad, hi = s1 + pad, base = Math.floor(s0 / L) * L;
+  const sdx = s1 - s0, sdy = u1 - u0, sdz = v1 - v0, sl2 = sdx * sdx + sdy * sdy + sdz * sdz, oU = w.obsU, oV = w.obsV;   // segPointD2 inlined (see checkPearls)
   for (let shift = -1; shift <= 1; shift++) {
     const off = base + shift * L;
     if (hi < off || lo > off + L) continue;
@@ -304,7 +310,10 @@ function checkObstacles(w, r, s0, u0, v0, s1, u1, v1) {
       const os = off + S[i];
       if (os > hi) break;
       const reach = w.obsR[i] + CRAFT_R * T.obstacleScale;
-      if (segPointD2(s0, u0, v0, s1, u1, v1, os, w.obsU[i], w.obsV[i]) <= reach * reach) {
+      let st = sl2 > 1e-12 ? ((os - s0) * sdx + (oU[i] - u0) * sdy + (oV[i] - v0) * sdz) / sl2 : 0;
+      st = st < 0 ? 0 : st > 1 ? 1 : st;
+      const ex = s0 + sdx * st - os, ey = u0 + sdy * st - oU[i], ez = v0 + sdz * st - oV[i];
+      if (ex * ex + ey * ey + ez * ez <= reach * reach) {
         // hit!
         let nx = r.u - w.obsU[i], ny = r.v - w.obsV[i];
         let nl = Math.sqrt(nx * nx + ny * ny);
@@ -354,7 +363,8 @@ function stepRacer(w, r, h) {
   const maxLat = T.maxLat * (r.boosting ? T.boostLatScale : 1);
   const lat2 = Math.min(1, (r.du * r.du + r.dv * r.dv) / (maxLat * maxLat));
   let tgt = r.boosting ? T.boostSpeed : T.cruise;
-  tgt *= 1 - T.slopeEffect * clamp(ty / T.slopeRef, -1, 1);
+  let cs0 = ty / T.slopeRef; cs0 = cs0 < -1 ? -1 : cs0 > 1 ? 1 : cs0;                      // clamp() inlined (double args box on V8)
+  tgt *= 1 - T.slopeEffect * cs0;
   tgt *= 1 - T.weaveBleed * lat2;
   tgt *= 1 + T.draftBonus * r.draft;
   tgt += r.surge;
@@ -370,8 +380,11 @@ function stepRacer(w, r, h) {
   if (im > 1) { ix /= im; iy /= im; }
   let tdu = ix * maxLat * ctrl, tdv = iy * maxLat * ctrl;
   // cornering push: the craft wants to carry on straight, i.e. drifts to the OUTSIDE of the bend
-  tdu -= clamp(T.drift * sp * yaw, -T.driftMax, T.driftMax);
-  tdv -= clamp(T.driftV * sp * pitch, -T.driftMax, T.driftMax);
+  let dr0 = T.drift * sp * yaw, dr1 = T.driftV * sp * pitch;
+  dr0 = dr0 < -T.driftMax ? -T.driftMax : dr0 > T.driftMax ? T.driftMax : dr0;
+  dr1 = dr1 < -T.driftMax ? -T.driftMax : dr1 > T.driftMax ? T.driftMax : dr1;
+  tdu -= dr0;
+  tdv -= dr1;
   const k = 1 - Math.exp(-h / T.latTau), amax = T.latAccel * h;
   let ddu = (tdu - r.du) * k, ddv = (tdv - r.dv) * k;
   ddu = ddu > amax ? amax : ddu < -amax ? -amax : ddu;
@@ -420,7 +433,8 @@ function stepRacer(w, r, h) {
 
   // ---- visual steering (smoothed) -----------------------------------------------------------------------------
   const kS = 1 - Math.exp(-h * 11);
-  const sx = clamp(ix * 0.7 * ctrl + (r.du / T.maxLat) * 0.3, -1, 1), sy = clamp(iy * 0.7 * ctrl + (r.dv / T.maxLat) * 0.3, -1, 1);
+  let sx = ix * 0.7 * ctrl + (r.du / T.maxLat) * 0.3, sy = iy * 0.7 * ctrl + (r.dv / T.maxLat) * 0.3;
+  sx = sx < -1 ? -1 : sx > 1 ? 1 : sx; sy = sy < -1 ? -1 : sy > 1 ? 1 : sy;
   r.steerX += (sx - r.steerX) * kS; r.steerY += (sy - r.steerY) * kS;
 
   // ---- pickups & hazards --------------------------------------------------------------------------------------
@@ -464,18 +478,20 @@ function stepRacer(w, r, h) {
 // =====================================================================================================================
 
 function computeDraft(w, h) {
-  const T = w.T, R = w.racers, n = R.length;
+  const T = w.T, R = w.racers, n = R.length, L = w.L;
   for (let i = 0; i < n; i++) {
     const a = R[i];
     let best = 0;
     for (let j = 0; j < n; j++) {
       if (j === i) continue;
       const b = R[j];
-      const ds = w.dWrap(a.s, b.s);                 // >0: b is ahead of a
+      let ds = b.s - a.s; ds -= L * Math.floor(ds / L + 0.5);   // = w.dWrap(a.s, b.s), inlined: >0 means b is ahead of a
       if (ds < 2.5 || ds > T.draftRange) continue;
       const du = b.u - a.u, dv = b.v - a.v, lat = Math.sqrt(du * du + dv * dv);
       if (lat > T.draftWidth) continue;
-      const q = (1 - smoothstep(6, T.draftRange, ds)) * (1 - smoothstep(1.2, T.draftWidth, lat));
+      let t1 = (ds - 6) / (T.draftRange - 6); t1 = t1 < 0 ? 0 : t1 > 1 ? 1 : t1;        // smoothstep() inlined
+      let t2 = (lat - 1.2) / (T.draftWidth - 1.2); t2 = t2 < 0 ? 0 : t2 > 1 ? 1 : t2;
+      const q = (1 - t1 * t1 * (3 - 2 * t1)) * (1 - t2 * t2 * (3 - 2 * t2));
       if (q > best) best = q;
     }
     a.draft += (best - a.draft) * (1 - Math.exp(-h * (best > a.draft ? 4 : 2.2)));
@@ -484,12 +500,12 @@ function computeDraft(w, h) {
 }
 
 function collideRacers(w, h) {
-  const T = w.T, R = w.racers, n = R.length;
+  const T = w.T, R = w.racers, n = R.length, L = w.L;
   for (let i = 0; i < n; i++) {
     const a = R[i];
     for (let j = i + 1; j < n; j++) {
       const b = R[j];
-      const ds = w.dWrap(a.s, b.s);                 // >0: b ahead of a
+      let ds = b.s - a.s; ds -= L * Math.floor(ds / L + 0.5);   // = w.dWrap(a.s, b.s), inlined: >0 means b is ahead of a
       if (ds > T.bumpHalfS || ds < -T.bumpHalfS) continue;
       let du = b.u - a.u, dv = b.v - a.v;
       const d2 = du * du + dv * dv;

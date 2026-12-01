@@ -649,7 +649,7 @@ export function createUI({ root, tracks = [], storage, handlers = {} }) {
   let current = null;           // name of the open menu screen (title/settings/loading/pause/results) or null
   let settingsFrom = 'title';
   let openedAt = 0;
-  let inputMode = 'mouse';
+  let inputMode = '';          // '' until detected below so that the first setInputMode() always writes the data-input attribute (CSS keys on it)
   const MENU_NAMES = ['title', 'settings', 'loading', 'pause', 'results'];
 
   function setInputMode(m) { if (inputMode !== m) { inputMode = m; root.dataset.input = m; docEl.dataset.input = m; } }
@@ -780,8 +780,14 @@ export function createUI({ root, tracks = [], storage, handlers = {} }) {
   listen(root, 'change', (e) => { if (e.target && e.target.type === 'range') sfx('uiClick'); });
 
   // hover moves focus (mouse only) so keyboard/mouse share one "selected item"
+  // (a resting pointer also gets pointerover whenever a menu appears or an item slides under it: those synthetic events carry the old
+  //  coordinates and must neither steal keyboard/pad focus nor flip the input mode back to "mouse")
+  let ptrX = -1, ptrY = -1;
+  listen(window, 'pointermove', (e) => { if (e.pointerType === 'mouse') { ptrX = e.clientX; ptrY = e.clientY; } }, true);
   listen(root, 'pointerover', (e) => {
     if (e.pointerType !== 'mouse') return;
+    if (e.clientX === ptrX && e.clientY === ptrY) return;
+    ptrX = e.clientX; ptrY = e.clientY;
     setInputMode('mouse');
     if (!current || current === 'loading') return;
     const t = e.target.closest ? e.target.closest('button, input[type=range]') : null;

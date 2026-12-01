@@ -379,7 +379,7 @@ export function createInput(target, { touchRoot } = {}) {
   if (boostBtn) on(boostBtn, 'pointerdown', onBtnDown('boost'));
   if (brakeBtn) on(brakeBtn, 'pointerdown', onBtnDown('brake'));
   // no context menu / long-press callout / text selection / pinch-zoom on the play surface
-  const stop = (e) => { if (enabled || (e.type === 'contextmenu')) e.preventDefault(); };
+  const stop = (e) => { if ((enabled || (e.type === 'contextmenu')) && e.cancelable) e.preventDefault(); };   // (cancelable: Chrome logs an error for preventDefault() on a touch event it already treats as scrolling)
   for (const el of [target, touchRoot]) {
     if (!el) continue;
     on(el, 'contextmenu', (e) => e.preventDefault());

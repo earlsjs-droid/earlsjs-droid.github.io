@@ -46,7 +46,19 @@ function disposeObject(obj) {
   });
 }
 
-export async function buildWorld({ stage, trackIndex, quality = 2, settings, onProgress, onEvent, warm = true }) {
+/** Free everything a failed build already put into the scene (modules in creation order in `made`), so no half-built circuit lingers. */
+function abortBuild(scene, camera, made) {
+  for (let i = made.length - 1; i >= 0; i--) { try { made[i].dispose && made[i].dispose(); } catch (e) { /* best effort */ } }
+  for (let i = scene.children.length - 1; i >= 0; i--) { const o = scene.children[i]; if (o === camera || o.isCamera) continue; scene.remove(o); try { disposeObject(o); } catch (e) { /* best effort */ } }
+}
+
+export async function buildWorld(opts) {
+  const made = [];
+  try { return await buildWorldInner(opts, made); }
+  catch (e) { abortBuild(opts.stage.scene, opts.stage.camera, made); throw e; }
+}
+
+async function buildWorldInner({ stage, trackIndex, quality = 2, settings, onProgress, onEvent, warm = true }, made) {
   const { renderer, scene, camera } = stage;
   const trackDef = TRACKS[trackIndex];
   if (!trackDef) throw new Error('buildWorld: bad track index ' + trackIndex);
@@ -64,21 +76,21 @@ export async function buildWorld({ stage, trackIndex, quality = 2, settings, onP
   uw.initUnderwater({ THREE, scene, renderer, biome, quality });
   const base = { THREE, scene, renderer, camera, track, course, trackDef, biome, terrain, quality, settings, uw };
   const mk = (name) => Object.assign({}, base, { rng: mulberry32((trackDef.seed ^ hashString(name)) >>> 0) });
-  const backdrop = uw.createBackdrop(mk('backdrop'));
+  const backdrop = uw.createBackdrop(mk('backdrop')); made.push(backdrop);
   stage.setBiome(biome, quality);
 
   await step('Growing the seabed', 0.24);
-  const env = createEnvironment(mk('env'));
+  const env = createEnvironment(mk('env')); made.push(env);
   await step('Planting the reef', 0.36);
-  const flora = createFlora(mk('flora'));
+  const flora = createFlora(mk('flora')); made.push(flora);
   await step('Releasing the wildlife', 0.48);
-  const fauna = createFauna(mk('fauna'));
+  const fauna = createFauna(mk('fauna')); made.push(fauna);
   await step('Setting the rings', 0.58);
-  const guides = createGuides(mk('guides'));
+  const guides = createGuides(mk('guides')); made.push(guides);
 
   await step('Fuelling the racers', 0.66);
   const crafts = [];
-  const fx = createCraftFX(mk('fx'));
+  const fx = createCraftFX(mk('fx')); made.push(fx);
   const cctx = mk('craft');
 
   // ---------------------------------------------------------------------------------------------------------------
@@ -186,6 +198,7 @@ export async function buildWorld({ stage, trackIndex, quality = 2, settings, onP
   };
 
   // ---- the first race is the attract-mode demo (also creates the craft meshes) -------------------------------------------------
+  made.length = 0; made.push(world);                 // from here world.dispose() frees the crafts + every module and sweeps the scene
   world.startRace({ demo: true, difficulty: 'normal', seed: trackDef.seed });
   world.setQuality(quality);
 
