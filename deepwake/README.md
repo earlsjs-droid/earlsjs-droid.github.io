@@ -120,13 +120,14 @@ For automated tests and debugging, `window.__deepwake` is exposed once the page 
 | Member | Meaning |
 | --- | --- |
 | `ready` / `isReady` | promise / boolean: the first world is built and drawing |
-| `state()` | `'title'`, `'loading'`, `'grid'`, `'countdown'`, `'racing'`, `'paused'`, `'finished'` or `'results'` |
+| `state()` | `'boot'`, `'title'`, `'loading'`, `'grid'`, `'countdown'`, `'racing'`, `'paused'`, `'finished'` or `'results'` |
 | `startRace({ trackIndex, difficulty, quality, laps, seed })` | promise: build the circuit and put the race on the grid |
 | `step(dt, input?, fast?)` | advance simulation, camera and render by a fixed `dt` (switches off the real-time loop) |
 | `runFor(seconds, { dt, renderEvery, bot, stopOn })` | promise: many fixed steps, optionally driven by the bot |
 | `pause()`, `resume()`, `restart()`, `toTitle()`, `setBot(on)`, `live()` | flow control |
 | `stats()` | fps, frame time, draw calls, triangles, geometries, textures, programs, quality tier, render scale |
-| `race`, `world`, `ctx`, `engine`, `ui`, `audio`, `input` | live objects (getters) |
+| `race`, `world`, `ctx`, `engine`, `rig`, `director`, `quality`, `ui`, `audio`, `input`, `storage` | live objects (getters) |
+| `build(trackIndex)` | promise: build a circuit's world without starting a race |
 
 URL parameters (all optional):
 
