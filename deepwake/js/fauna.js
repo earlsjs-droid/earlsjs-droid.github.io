@@ -319,10 +319,10 @@ export function createFauna(ctx) {
       v0 = lift(s0, path, u0, v0);
       // flora avoidance: the school's swept cloud must not pass through rock towers / hulls / coral. Try nearby anchors, keep the least blocked.
       if (occ) {
-        const bodies = [{ ds: 0, du: 0, dv: 0, r: (type === 'ball' ? ballR * 0.9 : spread * 0.8) + 0.5 }];
+        const bodies = [{ ds: 0, du: 0, dv: 0, r: (type === 'ball' ? ballR * 1.0 : spread * 1.15) + 0.6 }];
         let best = { s0, u0, v0, path, n: sweepBlocked(s0, u0, v0, path, bodies, 0.3, 60) };
-        for (let c = 0; c < 36 && best.n > 0; c++) {
-          const sJ = (i === 0 ? 25 : 80) * (c < 12 ? 0.4 : 1);
+        for (let c = 0; c < 72 && best.n > 0; c++) {
+          const sJ = (i === 0 ? 25 : c < 36 ? 80 : 170) * (c < 12 ? 0.4 : 1);
           const s1 = s0 + R(-sJ, sJ);
           let u1, v1, pth = path;
           if (type === 'ball') {
@@ -331,7 +331,8 @@ export function createFauna(ctx) {
             u1 = Math.cos(a2) * rho2; v1 = Math.sin(a2) * rho2 * 0.6;
           } else {
             u1 = u0 * R(0.5, 1.6) + R(-0.2, 0.2) * Rl; v1 = v0 + R(-0.25, 0.25) * Rl;
-            if (type === 'cross') pth = { ...path, Au: path.Au * R(0.72, 1.0) };
+            if (type === 'cross') pth = { ...path, Au: path.Au * R(c < 36 ? 0.72 : 0.5, 1.0), As: path.As * (c < 36 ? 1 : R(0.55, 1)) };
+            else if (c >= 36) pth = { ...path, Au: path.Au * R(0.6, 1), As: path.As * R(0.6, 1) };
           }
           v1 = lift(s1, pth, u1, v1);
           const n1 = sweepBlocked(s1, u1, v1, pth, bodies, 0.3, best.n);
@@ -740,7 +741,15 @@ export function createFauna(ctx) {
     const prev = groups.map((g) => g.meshes.map((m) => m.visible));
     for (const g of groups) for (const m of g.meshes) m.visible = true;
     if (plankton) plankton.pts.visible = true;
-    try { r.compile(scene, ctx.camera); } catch (e) { /* non-fatal */ }
+    // post.js renders the scene into a HalfFloat target (linear output): compile against such a target, not the canvas, or three builds the wrong (sRGB) variants
+    let rt = null;
+    try {
+      const prevRT = r.getRenderTarget();
+      rt = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType });
+      r.setRenderTarget(rt);
+      try { r.compile(scene, ctx.camera); } finally { r.setRenderTarget(prevRT); }
+    } catch (e) { /* non-fatal */ }
+    if (rt) rt.dispose();
     groups.forEach((g, i) => g.meshes.forEach((m, j) => { m.visible = prev[i][j]; }));
   }
 

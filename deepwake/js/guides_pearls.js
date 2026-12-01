@@ -212,7 +212,7 @@ export function createPearls(env) {
   const collected = new Uint8Array(Math.max(N, 1));
 
   const sunTo = new THREE.Vector3().copy(env.uw.state.sunLightDir).negate().normalize();
-  const sphereGeo = (q) => { const g = new THREE.IcosahedronGeometry(1, q === 0 ? 0 : 1); g.deleteAttribute('uv'); g.deleteAttribute('normal'); return g; };
+  const sphereGeo = (q) => { const g = new THREE.IcosahedronGeometry(1, q >= 2 ? 2 : 1); g.deleteAttribute('uv'); g.deleteAttribute('normal'); return g; };
   const pearlMat = new THREE.ShaderMaterial({
     vertexShader: PEARL_VS, fragmentShader: PEARL_FS,
     uniforms: {

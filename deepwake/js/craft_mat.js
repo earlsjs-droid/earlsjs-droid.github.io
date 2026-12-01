@@ -163,6 +163,7 @@ uniform vec4 uPanel;      // x z-spacing, y z-offset, z |x| seam, w seam half wi
 uniform sampler2D uCausTex;
 uniform float uCausK;
 uniform vec3 uSunCol;
+uniform float uOutline;   // 0 in dark water .. ~0.8 in bright turquoise: darkens the hull body / silhouette edge so it separates from the water
 varying vec4 vL;
 varying vec4 vE;
 varying vec3 vObj;
@@ -206,6 +207,10 @@ const HULL_FS_BODY = /* glsl */`
 	float dz = (fract((vObj.z - uPanel.y) / uPanel.x + 0.5) - 0.5) * uPanel.x;
 	float seam = max(dwLine(dz, uPanel.w), dwLine(abs(vObj.x) - uPanel.z, uPanel.w)) * mP;
 	col *= 1.0 - 0.6 * seam;
+	{
+		float olEdge = pow(1.0 - clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0), 1.5);
+		col *= (1.0 - 0.27 * uOutline) * (1.0 - 0.55 * uOutline * olEdge);
+	}
 	diffuseColor.rgb = col;
 	metalnessFactor = mix(0.45, 0.85, mT);
 	roughnessFactor = mix(0.36, 0.5, mT);
@@ -247,6 +252,15 @@ function neonK(biome) {
   return Math.max(0.42, Math.min(1.0, 1.2 - 0.5 * sun - 0.7 * lum));
 }
 
+/** Silhouette outline strength: bright turquoise water (shallows) swallows a pale cyan hull, so darken the body/edges there; 0 in dusky water. */
+function outlineK(biome) {
+  const w = (biome && biome.water) || {};
+  const c = new THREE.Color(w.near || '#36c9d6');
+  const lum = 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
+  const t = Math.min(1, Math.max(0, (lum - 0.3) / 0.3));
+  return t * t * (3 - 2 * t) * 0.8;
+}
+
 /**
  * Create the hull material. Returns { material, U } where U are the live uniforms (see below).
  * opts: { color, accent, envMap, ctx(uw), joints: [{pivot, axis}], panel: [spacing, offset, xseam, hw] }
@@ -270,7 +284,7 @@ export function createHullMaterial(ctx, o) {
     uCTime: { value: 0 }, uBoost: { value: 0 }, uStun: { value: 0 }, uScrape: { value: 0 }, uDraft: { value: 0 },
     uPanel: { value: new THREE.Vector4(...(o.panel || [0.9, 0.3, 0.45, 0.012])) },
     uMot: { value: new THREE.Vector4(0, 0, 0, 0) },
-    uEmK: { value: neonK(ctx.biome) },
+    uEmK: { value: neonK(ctx.biome) }, uOutline: { value: outlineK(ctx.biome) },
     uCausTex: { value: null }, uCausK: { value: 0 }, uSunCol: { value: new THREE.Color('#fff4d6') },
     uJP: { value: Array.from({ length: 6 }, () => new THREE.Vector4(0, 0, 0, 0)) },
     uJA: { value: Array.from({ length: 6 }, () => new THREE.Vector3(1, 0, 0)) },
@@ -292,7 +306,7 @@ export function createHullMaterial(ctx, o) {
       .replace('#include <emissivemap_fragment>', HULL_FS_BODY)
       .replace('#include <lights_fragment_end>', HULL_FS_CAUS);
   };
-  mat.customProgramCacheKey = () => 'dwHull-v3';
+  mat.customProgramCacheKey = () => 'dwHull-v4';
   if (ctx.uw && ctx.uw.patchMaterial) ctx.uw.patchMaterial(mat, { caustics: true, absorb: false });
   // share the underwater module's live caustic uniforms (texture, strength, sun colour) by reference
   const uu = ctx.uw && ctx.uw.state && ctx.uw.state.uniforms;

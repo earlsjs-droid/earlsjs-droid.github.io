@@ -7,7 +7,7 @@
 //   <script type="module"> import { boot } from './_harness.js'; const h = await boot({ mods:['env'] }); </script>
 //
 // URL params (override boot options): ?track=0|1|2 &q=0|1|2 &s=<meters> &u= &v= &mods=env,flora,fauna,guides,craft &speed=<m/s>
-//   &w=&h= (canvas size, default window) &boost=0..1 &post=0 (render without post) &t=<seconds already elapsed> &live=1 (auto run rAF)
+//   &seed=N (re-roll all seeded layouts) &rivals=1 (5 AI craft around the player) &fov= &back= &up= (chase camera) &w=&h= (canvas size, default window) &boost=0..1 &post=0 (render without post) &t=<seconds already elapsed> &live=1 (auto run rAF)
 //
 // Returned handle `h`: { THREE, renderer, scene, camera, post, uw, track, course, terrain, trackDef, biome, ctx, mods:{name:handle},
 //   frame, s,u,v, setS(s,u,v), step(dt, n=1), render(), info() , craft, fx }
@@ -33,7 +33,7 @@ export async function boot(opts = {}) {
   const w = num('w', opts.w ?? innerWidth), hgt = num('h', opts.h ?? innerHeight);
   const settings = { reduceMotion: false, ...(opts.settings || {}) };
 
-  const trackDef = TRACKS[trackIndex];
+  const trackDef = Q.has('seed') ? { ...TRACKS[trackIndex], seed: +Q.get('seed') } : TRACKS[trackIndex];   // ?seed=N re-rolls every seeded layout (course, terrain, flora, fauna...)
   const biome = trackDef.biome;
   const canvas = opts.canvas || document.getElementById('c');
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', preserveDrawingBuffer: true });
@@ -71,6 +71,10 @@ export async function boot(opts = {}) {
         scene.add(H.craft.object3D);
         H.fx = mod.createCraftFX(c);
         mods.craft = H.craft; mods.fx = H.fx;
+        if (Q.get('rivals') === '1') {   // 5 AI colours (same as race_ai.js) at fixed offsets around the player: ds (m ahead), u, v
+          const RIV = [['#ff3df0', '#ffd0fb', 1, 17, -5.5, 1.2], ['#ffb020', '#fff0c2', 2, 34, 4.5, -1.5], ['#9dff3a', '#efffc9', 3, 9, 6.5, 2.0], ['#9b6bff', '#e0d3ff', 4, 52, -3, 2.5], ['#ff6a55', '#ffd5ce', 5, -5, -7, -1.2]];
+          H.rivals = RIV.map((r) => ({ ds: r[3], u: r[4], v: r[5], craft: mod.createCraft({ ...c, rng: mulberry32(7 + r[2]) }, { variant: r[2], color: r[0], accent: r[1], name: 'R' + r[2], isPlayer: false }) }));
+        }
       }
     } catch (e) { H.errors.push(name + ': ' + (e && e.stack || e)); console.error('[harness] failed to load module', name, e); }
   }
@@ -80,14 +84,23 @@ export async function boot(opts = {}) {
     track.frameAt(H.s, _f);
     track.worldPos(H.s, H.u, H.v, H.frame.playerPos);
     // chase camera
-    track.worldPos(H.s - 9.5, H.u * 0.6, H.v * 0.6 + 2.6, camera.position);
+    track.worldPos(H.s - num('back', 9.5), H.u * 0.6, H.v * 0.6 + num('up', 2.6), camera.position);
     track.worldPos(H.s + 28, H.u, H.v + 0.5, _t);
     camera.up.copy(_f.up);
     camera.lookAt(_t);
+    const fk = num('fov', 72) + (4 * Math.min(1, H.speed / 122) + 14 * H.boost);   // approximate the real camera.js FOV kick
+    if (Math.abs(camera.fov - fk) > 1e-3) { camera.fov = fk; camera.updateProjectionMatrix(); }
     if (H.craft) {
       _m.makeBasis(_f.right, _f.up, _p.copy(_f.tangent).negate());   // craft faces -Z locally = forward
       H.craft.object3D.quaternion.setFromRotationMatrix(_m);
       H.craft.object3D.position.copy(H.frame.playerPos);
+    }
+    if (H.rivals) for (const r of H.rivals) {
+      const o = r.craft.object3D;
+      track.frameAt(H.s + r.ds, _f);
+      track.worldPos(H.s + r.ds, H.u + r.u, H.v + r.v, o.position);
+      _m.makeBasis(_f.right, _f.up, _p.copy(_f.tangent).negate());
+      o.quaternion.setFromRotationMatrix(_m);
     }
   }
   H.setS = (s, u = H.u, v = H.v) => { H.s = s; H.u = u; H.v = v; place(); };
@@ -98,6 +111,7 @@ export async function boot(opts = {}) {
     uw.updateUnderwater(f); backdrop.update(f);
     for (const k in mods) { try { mods[k].update && mods[k].update(f, dt); } catch (e) { if (!H.errors.includes(k)) { H.errors.push(k + ' update: ' + (e && e.stack || e)); console.error('[harness] update error', k, e); } } }
     if (H.craft) H.craft.update(dt, { speed: H.speed, boosting: H.boost > 0.5, boostPower: H.boost, steerX: 0, steerY: 0, scrape: 0, stun: 0, draft: 0 });
+    if (H.rivals) for (const r of H.rivals) r.craft.update(dt, { speed: H.speed, boosting: H.boost > 0.5, boostPower: H.boost, steerX: 0, steerY: 0, scrape: 0, stun: 0, draft: 0 });
     if (H.fx) H.fx.update(f);
     post.setBoost(H.boost);
     if (Q.get('post') === '0') renderer.render(scene, camera); else post.render(dt, f);

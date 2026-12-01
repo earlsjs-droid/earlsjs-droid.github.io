@@ -56,7 +56,7 @@ function makeMaterials(uw, biome, env) {
     kelpTall: { type: 'lambert', dbl: true, e: 1.8, base: 0.12, p: { sway: 1.8, swayAxis: 'uvy', swayFreq: 0.7, swayScale: 0.04, pulse: 0.3 } },
     kelpShort: { type: 'lambert', dbl: true, e: 1.8, base: 0.12, p: { sway: 0.75, swayAxis: 'uvy', swayFreq: 0.9, swayScale: 0.05, pulse: 0.3 } },
     grass: { type: 'lambert', dbl: true, e: 1.8, base: 0.1, p: { sway: 0.32, swayHeight: 2.0, swayFreq: 1.35, swayScale: 0.09, pulse: 0.3 } },
-    metal: { type: 'phong', dbl: true, shin: 18, spec: 0x4a5258, e: 2.0, base: 0.04, rim: 0.4, p: { pulse: 0.35, pulseSpeed: 0.8 } },
+    metal: { type: 'phong', dbl: true, shin: 18, spec: 0x4a5258, e: 2.0, base: 0.24, rim: 0.4, p: { pulse: 0.35, pulseSpeed: 0.8 } },
     glow: { type: 'lambert', e: 2.2 * glowGain, p: { pulse: 0.5, pulseSpeed: 1.1 } },
     glowSway: { type: 'lambert', e: 2.2 * glowGain, p: { sway: 0.16, swayHeight: 2.7, swayFreq: 1.0, swayScale: 0.08, pulse: 0.5, pulseSpeed: 1.0 } },
     glowTall: { type: 'lambert', dbl: true, e: 2.2 * glowGain, p: { sway: 0.9, swayAxis: 'uvy', swayFreq: 0.8, swayScale: 0.05, pulse: 0.5, pulseSpeed: 0.9 } },
@@ -293,7 +293,11 @@ export function createFlora(ctx) {
         m.frustumCulled = false; g.add(m); seen.add(k);
       }
       scene.add(g);
-      renderer.compile(scene, camera);
+      // compile against a linear HalfFloat target like post.js renders into (the canvas would build the wrong, sRGB-output variants)
+      const rt = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType });
+      const prevRT = renderer.getRenderTarget();
+      renderer.setRenderTarget(rt);
+      try { renderer.compile(scene, camera); } finally { renderer.setRenderTarget(prevRT); rt.dispose(); }
       scene.remove(g);
       geo.dispose();
       for (const m of g.children) m.dispose();

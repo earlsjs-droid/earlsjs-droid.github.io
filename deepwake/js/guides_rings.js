@@ -213,7 +213,7 @@ void main() {
 	// reduced fog attenuation so rings read from far away, then fade out at the culling edge
 	float att = exp(-uDensity * vDist * uFogK) * (1.0 - smoothstep(uFar * 0.74, uFar, vDist));
 	// soften when the camera is right at / inside the torus
-	float nearFade = smoothstep(1.2, 5.0, vDist) * mix(0.3, 1.0, smoothstep(5.0, 60.0, vDist));
+	float nearFade = smoothstep(2.4, 7.0, vDist) * mix(0.3, 1.0, smoothstep(5.0, 60.0, vDist));
 	col *= att * nearFade; a *= att * nearFade;
 	gl_FragColor = vec4(col, a);
 }
