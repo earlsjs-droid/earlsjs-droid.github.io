@@ -959,21 +959,30 @@ export function createUI({ root, tracks = [], storage, handlers = {} }) {
     c.classList.remove('is-on');
   }
 
-  function flash(text, kind = 'info') {
+  /** Centre-screen message. `key` makes a message replace a still-visible one with the same key (ring combos, position changes). */
+  function flash(text, kind = 'info', key = '') {
     if (!text) return;
-    const f = el('div', 'dw-flash k-' + (['info', 'good', 'bad', 'gold'].includes(kind) ? kind : 'info'));
+    const k = ['info', 'good', 'bad', 'gold'].includes(kind) ? kind : 'info';
+    if (key) {
+      for (const old of Array.from(flashesEl.children)) {
+        if (old.dataset.key === key) { if (old._anim) { try { old._anim.cancel(); } catch (e) { /* ignore */ } } if (old.parentNode) old.parentNode.removeChild(old); }
+      }
+    }
+    const f = el('div', 'dw-flash k-' + k);
+    if (key) f.dataset.key = key;
     const span = el('span', 'dw-flash-in'); span.textContent = String(text);
     f.appendChild(span);
-    while (flashesEl.children.length >= 3) flashesEl.removeChild(flashesEl.firstChild);
+    while (flashesEl.children.length >= 2) { const o = flashesEl.firstChild; if (o._anim) { try { o._anim.cancel(); } catch (e) { /* ignore */ } } flashesEl.removeChild(o); }
     flashesEl.appendChild(f);
     const done = () => { if (f.parentNode) f.parentNode.removeChild(f); };
     if (canAnimate) {
       const frames = rm()
         ? [{ opacity: 0 }, { opacity: 1, offset: 0.1 }, { opacity: 1, offset: 0.82 }, { opacity: 0 }]
         : [{ opacity: 0, transform: 'translateY(-1.4rem) scale(.86)', easing: 'cubic-bezier(.2,.9,.3,1)' }, { opacity: 1, transform: 'none', offset: 0.12, easing: 'linear' }, { opacity: 1, transform: 'none', offset: 0.8, easing: 'ease-in' }, { opacity: 0, transform: 'translateY(.8rem) scale(.98)' }];
-      const a = f.animate(frames, { duration: kind === 'gold' ? 2600 : 1900, easing: 'linear', fill: 'forwards' });
+      const a = f.animate(frames, { duration: k === 'gold' ? 2400 : 1600, easing: 'linear', fill: 'forwards' });
+      f._anim = a;
       a.onfinish = done;
-    } else setTimeout(done, 1900);
+    } else setTimeout(done, 1600);
   }
   function clearCenter() {
     clearCountdown();
@@ -981,7 +990,7 @@ export function createUI({ root, tracks = [], storage, handlers = {} }) {
     refs.wrong.classList.remove('is-on'); hud.wrong = null;
   }
 
-  function showPause() { open('pause'); }
+  function showPause() { clearCenter(); open('pause'); }
 
   function showResults(r) {
     r = r || {};
@@ -1026,6 +1035,7 @@ export function createUI({ root, tracks = [], storage, handlers = {} }) {
     refs.resList.setAttribute('role', 'table');
     syncPicker();
     refreshRecords();
+    clearCenter();
     open('results');
   }
 

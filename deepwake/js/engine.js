@@ -145,7 +145,7 @@ export async function createEngine({ canvas, settings, ui, audio, flow, qualityM
      * One engine frame. dt = simulated seconds (0 when paused), sim = advance the race, input = {x,y,boost,brake}.
      * Order: race + poses -> camera rig / director -> visuals -> post.render.
      */
-    frame(dt, sim, input, rawMs) {
+    frame(dt, sim, input, rawMs, render = true) {
       if (!world || lost) return;
       if (rawMs > 0 && rawMs < 250) frameMs += (rawMs - frameMs) * 0.08;
       const race = world.race, racers = race.racers, player = racers[0];
@@ -154,6 +154,7 @@ export async function createEngine({ canvas, settings, ui, audio, flow, qualityM
       rig.update(dt, player);
       let wgt = 0;
       if (director.mode !== 'off') wgt = director.update(dt, racers, player, rig.pose, camera.aspect);
+      if (!render) return;                          // fast-forward (tests): simulation + camera smoothing only
       let pose = rig.pose;
       if (wgt >= 0.999) pose = director.pose;
       else if (wgt > 0.001) { blend.blend(rig.pose, director.pose, wgt); pose = blend; }

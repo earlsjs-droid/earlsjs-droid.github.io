@@ -48,7 +48,9 @@ export function createEvents(h) {
         break;
       }
       case 'ring': {
-        guides.ringPassed(e.ringId, mine);
+        // byPlayer=false on purpose: the strong white pass-flash would fill the screen as the chase camera flies through the ring ~0.15 s
+        // after the player; the pop comes from the ring-burst particles, the post flash and the audio instead.
+        guides.ringPassed(e.ringId, false);
         if (mine) {
           const ring = e.ring;
           audio.sfx('ring', { streak: Math.max(0, (e.streak | 0) - 1), pan: 0 });
@@ -59,12 +61,12 @@ export function createEvents(h) {
           }
           if (post) post.flash(P.accent || '#ffd166', 0.14, 0.22);
           const st = e.streak | 0;
-          if (st === 3 || st === 5 || st === 8 || (st > 8 && st % 4 === 0)) ui.flash('RING x' + st, st >= 8 ? 'gold' : 'good');
+          if (st === 3 || st === 5 || st === 8 || (st > 8 && st % 4 === 0)) ui.flash('RING x' + st, st >= 8 ? 'gold' : 'good', 'ring');
         }
         break;
       }
       case 'ringMiss': {
-        if (mine && (e.hadStreak | 0) >= 3) ui.flash('STREAK LOST', 'info');
+        if (mine && (e.hadStreak | 0) >= 3) ui.flash('STREAK LOST', 'info', 'ring');
         break;
       }
       case 'pearl': {
@@ -113,7 +115,7 @@ export function createEvents(h) {
           audio.sfx('hit');
           if (post) post.flash('#ff2a4a', 0.34, 0.32);
           rig.shake(0.75);
-          if (clock - lastHitFlash > 0.8) { lastHitFlash = clock; ui.flash('HIT', 'bad'); }
+          if (clock - lastHitFlash > 0.8) { lastHitFlash = clock; ui.flash('HIT', 'bad', 'hit'); }
         }
         break;
       }
@@ -139,9 +141,9 @@ export function createEvents(h) {
         const laps = w.race.laps;
         if (e.final) break;                              // the finish event takes over
         guides.resetLap();
-        if (e.finalNext) { audio.sfx('finalLap'); ui.flash('FINAL LAP', 'gold'); }
-        else { audio.sfx('lap'); ui.flash('LAP ' + (e.lap + 1) + ' / ' + laps, 'good'); }
-        if (e.best && e.lap >= 2) setTimeout(() => ui.flash('NEW BEST LAP', 'good'), 650);
+        if (e.finalNext) { audio.sfx('finalLap'); ui.flash('FINAL LAP', 'gold', 'lap'); }
+        else { audio.sfx('lap'); ui.flash('LAP ' + (e.lap + 1) + ' / ' + laps, 'good', 'lap'); }
+        if (e.best && e.lap >= 2) setTimeout(() => ui.flash('NEW BEST LAP', 'good', 'lapbest'), 650);
         break;
       }
       case 'overtake': {
@@ -149,7 +151,7 @@ export function createEvents(h) {
         const me = w.race.racers[0];
         if (clock - lastPosFlash > 1.1) {
           lastPosFlash = clock;
-          if (e.racer && e.racer.isPlayer) ui.flash('P' + me.position, 'good'); else ui.flash('P' + me.position, 'bad');
+          ui.flash('P' + me.position, e.racer && e.racer.isPlayer ? 'good' : 'bad', 'pos');
         }
         audio.sfx(e.racer && e.racer.isPlayer ? 'overtake' : 'passed', { pan: 0 });
         break;

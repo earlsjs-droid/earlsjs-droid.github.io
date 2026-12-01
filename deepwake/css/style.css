@@ -618,16 +618,16 @@ kbd {
 
 /* ---------- centre layer: countdown + flash messages ---------- */
 .dw-center { position: fixed; inset: 0; z-index: 2; pointer-events: none; }
-.dw-flashes { position: absolute; left: 0; right: 0; top: 25%; display: flex; flex-direction: column; align-items: center; gap: .8rem; }
+.dw-flashes { position: absolute; left: 0; right: 0; top: 24%; display: flex; flex-direction: column; align-items: center; gap: .5rem; }
 .dw-flash { opacity: 0; --fc: var(--cyan); }
 .dw-flash.k-good { --fc: var(--mint); } .dw-flash.k-bad { --fc: var(--coral); } .dw-flash.k-gold { --fc: var(--amber); }
 .dw-flash-in {
-  display: inline-block; padding: .7rem 5rem .8rem; font: italic 900 3.4rem/1 var(--f-display); letter-spacing: .1em; text-transform: uppercase; text-align: center; color: #fff;
+  display: inline-block; padding: .5rem 4rem .6rem; font: italic 900 2.7rem/1 var(--f-display); letter-spacing: .1em; text-transform: uppercase; text-align: center; color: #fff;
   background: linear-gradient(90deg, transparent, rgba(3, 16, 30, .78) 22%, rgba(3, 16, 30, .78) 78%, transparent);
   border-top: 1px solid transparent; border-bottom: 1px solid transparent; border-image: linear-gradient(90deg, transparent, var(--fc), transparent) 1;
   text-shadow: 0 0 1.4rem var(--fc), 0 .2rem 0 rgba(0, 10, 25, .55);
 }
-.dw-flash.k-gold .dw-flash-in { font-size: 4.2rem; color: #fff6d0; }
+.dw-flash.k-gold .dw-flash-in { font-size: 3.8rem; color: #fff6d0; }
 .dw-count { position: absolute; left: 0; right: 0; top: 0; height: 84%; display: grid; place-items: center; opacity: 0; visibility: hidden;
   font: italic 900 22rem/1 var(--f-display); letter-spacing: .02em; color: #fff; text-align: center; padding-right: .06em;
   -webkit-text-stroke: .028em rgba(2, 32, 60, .72); paint-order: stroke fill;
@@ -733,7 +733,7 @@ html[data-screen] .dw-tc { opacity: 0 !important; visibility: hidden !important;
   .hud-map { width: clamp(9rem, 22vw, 15rem); }
   .hud-dock { width: min(34rem, 68vw); left: 40%; bottom: calc(max(var(--sab), 1.4rem) + 21rem); }
   .hud-speed-dg { font-size: 6.4rem; }
-  .dw-flashes { top: 30%; } .dw-flash-in { font-size: 2.8rem; padding: .6rem 2.4rem .7rem; }
+  .dw-flashes { top: 24%; } .dw-flash-in { font-size: 2.3rem; padding: .45rem 2.4rem .55rem; }
   .dw-count { font-size: 17rem; } .dw-count[data-kind="go"] { font-size: 20rem; }
   .dw-settings .dw-panel { max-width: 100%; }
   .dw-row { flex-wrap: wrap; row-gap: 1rem; } .dw-slider { width: 100%; } .dw-seg { width: 100%; } .dw-seg button { flex: 1; min-width: 0; padding: 0 .6rem; }
@@ -800,7 +800,7 @@ html[data-screen] .dw-tc { opacity: 0 !important; visibility: hidden !important;
   .hud-time { min-width: 0; padding: .4rem 1.8rem .6rem; gap: .3rem; } .hud-time-main { font-size: 3.6rem; } .hud-time-sub { font-size: 1.8rem; } .hud-gaps { top: calc(100% + .6rem); } .gap { font-size: 1.7rem; }
   .hud-map { width: clamp(8.4rem, 25vh, 14rem); border-radius: 1.2rem; }
   .hud-dock { gap: .4rem; } .hud-speed-dg { font-size: 5.6rem; } .hud-unit { font-size: 1.6rem; } .hud-bar { height: 1.2rem; }
-  .dw-flashes { top: 27%; } .dw-flash-in { font-size: 2.6rem; padding: .4rem 3rem .5rem; } .dw-flash.k-gold .dw-flash-in { font-size: 3rem; }
+  .dw-flashes { top: 25%; } .dw-flash-in { font-size: 2.2rem; padding: .35rem 2.6rem .45rem; } .dw-flash.k-gold .dw-flash-in { font-size: 2.8rem; }
   .dw-count { font-size: 14rem; height: 88%; } .dw-count[data-kind="go"] { font-size: 17rem; }
   .hud-wrong { top: 44%; font-size: 2.6rem; padding: .5rem 2.4rem; }
 }

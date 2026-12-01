@@ -193,27 +193,26 @@ function launchRace(botMod) {
   const engine = G.engine, world = engine.world;
   const race = engine.startRace({ demo: false, difficulty: G.difficulty, laps: G.laps, seed: G.seed });
   G.bot = botMod && G.botOn ? botMod.createBot(race) : null;
-  engine.directorStart('grid', { duration: 3.6 });
+  prepareHints();
+  engine.directorStart('grid', { duration: G.gridHold + 2.4 });
   G.gridT = 0; G.finishT = 0; G.hudBoost = race.racers[0].boost; G.resultPending = null;
   ui.showHUD(true);
   setState('grid');
   fadeWorld(true);
   input.setEnabled(true); input.setTouchVisible(true);
   safeAudio(() => { audio.setMuffle(0); audio.startMusic(trackDef()); audio.setIntensity(0.4); audio.startEngine(); });
-  showHints();
   storage.setSettings({ lastTrack: G.trackIndex });
 }
 
-function showHints() {
+/** first-time control hints (first two races only); shown from the tick on game time so they never fire late or out of order */
+function prepareHints() {
+  G.hintA = G.hintB = null; G.gridHold = 1.0;
   if ((S.hints | 0) >= 2) return;
-  const n = (S.hints | 0) + 1;
-  Object.assign(S, storage.setSettings({ hints: n }));
-  let a, b;
-  if (input.usingTouch) { a = 'DRAG THE LEFT SIDE TO STEER'; b = 'HOLD BOOST TO BLAST THROUGH RINGS'; }
-  else if (input.usingGamepad) { a = 'LEFT STICK STEERS'; b = 'HOLD A TO BOOST'; }
-  else { a = 'ARROWS / WASD  STEER'; b = 'SPACE  BOOST'; }
-  setTimeout(() => { if (G.state === 'grid' || G.state === 'countdown') ui.flash(a, 'info'); }, 250);
-  setTimeout(() => { if (G.state === 'countdown' || G.state === 'racing') ui.flash(b, 'info'); }, 1500);
+  G.gridHold = 1.9;
+  Object.assign(S, storage.setSettings({ hints: (S.hints | 0) + 1 }));
+  if (input.usingTouch) { G.hintA = 'DRAG THE LEFT SIDE TO STEER'; G.hintB = 'HOLD BOOST TO BLAST THROUGH RINGS'; }
+  else if (input.usingGamepad) { G.hintA = 'LEFT STICK STEERS'; G.hintB = 'HOLD A TO BOOST'; }
+  else { G.hintA = 'ARROWS / WASD  STEER'; G.hintB = 'SPACE  BOOST'; }
 }
 
 function onGo() {
@@ -283,7 +282,8 @@ function restartRace() {
   const race = engine.world.race;
   race.restart();                                // emits 'restart' -> visuals reset
   engine.rig.snap(race.racers[0]);
-  engine.directorStart('grid', { duration: 3.6 });
+  G.hintA = G.hintB = null; G.gridHold = 1.0;
+  engine.directorStart('grid', { duration: G.gridHold + 2.4 });
   G.gridT = 0; G.finishT = 0; G.hudBoost = race.racers[0].boost; G.lastNow = 0;
   if (G.botOn && G.bot) G.bot = null;
   ui.showHUD(true);
@@ -373,11 +373,13 @@ function tick(dt, rawMs, inputOverride, fast) {
       break;
     case 'grid':
       G.gridT += dt;
-      if (G.gridT >= 1.0 && world.race.state === 'grid') { world.race.start(); setState('countdown'); }
+      if (G.hintA && G.gridT > 0.35) { ui.flash(G.hintA, 'info', 'hint'); G.hintA = null; }
+      if (G.gridT >= G.gridHold && world.race.state === 'grid') { world.race.start(); setState('countdown'); }
       engine.frame(dt, true, inp, rawMs, !fast);
       updateHUD(dt, world);
       break;
     case 'countdown':
+      if (G.hintB && G.stateT > 0.5) { ui.flash(G.hintB, 'info', 'hint'); G.hintB = null; }
       engine.frame(dt, true, inp, rawMs, !fast);
       updateHUD(dt, world);
       break;
@@ -505,13 +507,15 @@ const hook = {
       if (!G.bot && G.engine && G.engine.world && !G.engine.world.demo) { const m = await import('./bot.js'); G.bot = m.createBot(G.engine.world.race); }
     }
     const n = Math.round(seconds / dt);
-    let i = 0;
+    let i = 0, rendered = false;
     for (; i < n; i++) {
       const last = i === n - 1 || (renderEvery > 0 && i % renderEvery === 0);
       tick(dt, dt * 1000, undefined, !last);
+      rendered = last;
       if (stopOn && (G.state === stopOn || (Array.isArray(stopOn) && stopOn.includes(G.state)))) break;
       if ((i & 255) === 255) await new Promise((r) => setTimeout(r, 0));
     }
+    if (!rendered) tick(dt, dt * 1000, undefined, false);       // leave a fresh frame on screen after an early stop
     if (!hadBot && bot) { /* keep the bot on: the caller may want to continue */ }
     return { steps: i, state: G.state };
   },

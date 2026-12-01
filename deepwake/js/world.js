@@ -113,6 +113,7 @@ export async function buildWorld({ stage, trackIndex, quality = 2, settings, onP
       }
       world.resetVisuals();
       world.syncPoses(0.016, true);
+      if (demo) race.start();                         // attract mode: the AI field races (and loops) by itself behind the title
       return race;
     },
 
