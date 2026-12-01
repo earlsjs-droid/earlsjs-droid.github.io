@@ -208,7 +208,15 @@ export async function buildWorld({ stage, trackIndex, quality = 2, settings, onP
       p.s = s;
       world.visuals(0.016);
       p.s = keepS;
-      try { renderer.compile(scene, camera); } catch (e) { /* ignore */ }
+      // post.js renders into a linear HalfFloat target: compile against such a target (not the canvas), or three builds the wrong sRGB variants
+      let rt = null;
+      try {
+        rt = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType });
+        const prevRT = renderer.getRenderTarget();
+        renderer.setRenderTarget(rt);
+        try { renderer.compile(scene, camera); } finally { renderer.setRenderTarget(prevRT); }
+      } catch (e) { /* ignore */ }
+      if (rt) rt.dispose();
       try { stage.post.render(0.016, frame); } catch (e) { report('warm render', e); }
       await step('Warming up the engines', 0.74 + 0.24 * ((k + 1) / stops.length));
     }
