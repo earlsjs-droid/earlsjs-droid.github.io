@@ -42,12 +42,60 @@ export class CamPose {
 
 const _f = new TrackFrame();
 
-/** World position of track coords (s,u,v) with the (u,v) offset clamped inside the corridor (radius - margin). */
+// ---------------------------------------------------------------------------------------------------------------------------
+// obstacle avoidance for camera positions: obstacles are spheres in (s,u,v) space; a camera that dodged nothing (it follows the player
+// with lateral lag) would otherwise fly through the rock / mine the player just steered around.
+// ---------------------------------------------------------------------------------------------------------------------------
+let HAZ = null;
+const HAZ_REACH = 6;
+const _uv = { u: 0, v: 0 };
+
+export function setHazards(course, length) {
+  const obs = course && course.obstacles ? course.obstacles.slice().sort((a, b) => a.s - b.s) : [];
+  const n = obs.length;
+  HAZ = n ? { n, L: length, s: new Float32Array(n), u: new Float32Array(n), v: new Float32Array(n), r: new Float32Array(n) } : null;
+  for (let i = 0; i < n; i++) { HAZ.s[i] = obs[i].s; HAZ.u[i] = obs[i].u; HAZ.v[i] = obs[i].v; HAZ.r[i] = obs[i].r || 2; }
+}
+
+function scanHazards(xx, margin) {
+  const H = HAZ, lo = xx - HAZ_REACH;
+  let a = 0, b = H.n;
+  while (a < b) { const m = (a + b) >> 1; if (H.s[m] < lo) a = m + 1; else b = m; }
+  for (let i = a; i < H.n && H.s[i] <= xx + HAZ_REACH; i++) {
+    const ds = H.s[i] - xx, need = H.r[i] + margin;
+    if (ds >= need || -ds >= need) continue;
+    const du = _uv.u - H.u[i], dv = _uv.v - H.v[i], d2 = du * du + dv * dv, min2 = need * need - ds * ds;
+    if (d2 >= min2) continue;
+    let d = Math.sqrt(d2), nu = du, nv = dv;
+    if (d < 1e-3) { nu = 0; nv = 1; d = 1; }                       // dead centre: go over the top
+    const k = Math.sqrt(min2) / d;
+    _uv.u = H.u[i] + nu * k; _uv.v = H.v[i] + nv * k;
+  }
+}
+
+function pushOutOfHazards(s, margin) {
+  const L = HAZ.L;
+  const x = s - Math.floor(s / L) * L;
+  scanHazards(x, margin);
+  if (x < HAZ_REACH) scanHazards(x + L, margin);
+  else if (x > L - HAZ_REACH) scanHazards(x - L, margin);
+}
+
+function clampToCorridor(track, s, margin) {
+  const R = Math.max(track.radiusAt(s) - margin, 0.5);
+  const rho = Math.sqrt(_uv.u * _uv.u + _uv.v * _uv.v);
+  if (rho > R && rho > 1e-6) { const k = R / rho; _uv.u *= k; _uv.v *= k; }
+}
+
+/**
+ * World position of track coords (s,u,v) with the (u,v) offset clamped inside the corridor (radius - margin).
+ * Camera positions (margin >= 0.8) are additionally pushed out of obstacle spheres.
+ */
 export function corridorPoint(track, s, u, v, margin, out) {
-  const R = track.radiusAt(s) - margin;
-  const rho = Math.sqrt(u * u + v * v);
-  if (rho > R && rho > 1e-6) { const k = Math.max(R, 0.5) / rho; u *= k; v *= k; }
-  return track.worldPos(s, u, v, out);
+  _uv.u = u; _uv.v = v;
+  clampToCorridor(track, s, margin);
+  if (HAZ && margin >= 0.8) { pushOutOfHazards(s, 1.4); clampToCorridor(track, s, margin); }
+  return track.worldPos(s, _uv.u, _uv.v, out);
 }
 
 /** Vertical FOV that keeps the horizontal FOV reasonable: widens for portrait screens, narrows for ultra-wide ones. */

@@ -10,8 +10,8 @@ import { TrackFrame } from './track.js';
 import { CamPose, corridorPoint } from './camera.js';
 import { clamp, lerp, smoothstep, mulberry32, damp } from './config.js';
 
-const ATTRACT_SHOTS = ['side', 'frontLow', 'crane', 'wing', 'pass', 'highChase', 'side', 'frontLow', 'highChase', 'wing'];
-const RESULT_SHOTS = ['frontLow', 'side', 'highChase', 'wing', 'crane'];
+const ATTRACT_SHOTS = ['side', 'frontLow', 'orbit', 'pass', 'crane', 'wing', 'highChase', 'side', 'frontLow', 'pass', 'orbit', 'highChase'];
+const RESULT_SHOTS = ['orbit', 'frontLow', 'side', 'highChase', 'crane'];
 const ease = (t) => t * t * (3 - 2 * t);
 
 export function createDirector({ track, settings = {}, seed = 7 }) {
@@ -30,28 +30,32 @@ export function createDirector({ track, settings = {}, seed = 7 }) {
 
   function placeUp(s) { track.frameAt(s, _f); pose.up.copy(_f.up); }
 
+  /** the racer with the most company within +-38 m (ties: a random one), so shots always have rivals in frame; every 3rd shot follows the leader */
   function pickTarget(racers, player, k) {
     if (D.mode === 'results' || D.mode === 'finish') return player.id;
-    sorted.length = 0;
-    for (let i = 0; i < racers.length; i++) sorted.push(racers[i]);
-    sorted.sort((a, b) => a.position - b.position);
-    let idx = k % 3 === 0 ? 0 : Math.floor(rng() * sorted.length);
-    if (sorted[idx].id === D.lastTarget) idx = (idx + 1) % sorted.length;
-    return sorted[idx].id;
+    if (k % 3 === 0) { let lead = racers[0]; for (let i = 1; i < racers.length; i++) if (racers[i].position < lead.position) lead = racers[i]; if (lead.id !== D.lastTarget) return lead.id; }
+    let best = -1, bestN = -1;
+    for (let i = 0; i < racers.length; i++) {
+      const a = racers[i]; if (a.id === D.lastTarget) continue;
+      let n = rng() * 0.9;
+      for (let j = 0; j < racers.length; j++) { if (j === i) continue; const ds = Math.abs(racers[j].s - a.s); if (ds < 38) n += 1 - ds / 60; }
+      if (n > bestN) { bestN = n; best = a.id; }
+    }
+    return best < 0 ? racers[0].id : best;
   }
 
   function startShot(kind, racers, player) {
     shot.kind = kind; shot.t = 0; shot.lookInit = false;
-    shot.dur = kind === 'pass' ? 4.2 : D.mode === 'results' ? 5.6 : 6 + rng() * 3;
+    shot.dur = kind === 'pass' ? 3.8 : D.mode === 'results' ? 5.6 : 5.5 + rng() * 2.5;
     shot.target = pickTarget(racers, player, D.shotIdx);
     D.lastTarget = shot.target;
     const T = racers[shot.target];
     shot.side = Math.abs(T.u) > 0.8 ? (T.u > 0 ? -1 : 1) : (rng() < 0.5 ? -1 : 1);
     shot.phase = rng() * 6.28;
-    if (kind === 'pass') {                      // static camera ahead of the target, low in the corridor, it rushes past
-      shot.sC = T.s + 118;
+    if (kind === 'pass') {                      // static camera ahead of the target, low in the corridor; it rushes past ~40% into the shot
+      shot.sC = T.s + Math.max(60, T.speed) * 1.7;
       const R = track.radiusAt(shot.sC);
-      shot.uC = shot.side * R * 0.62; shot.vC = -R * 0.42;
+      shot.uC = clamp(T.u + shot.side * 5.5, -R * 0.7, R * 0.7); shot.vC = clamp(T.v - 1.4, -R * 0.55, R * 0.4);
     }
   }
 
@@ -77,25 +81,30 @@ export function createDirector({ track, settings = {}, seed = 7 }) {
     let s, u, v, ls, lu, lv, fov = 60, roll = 0;
     switch (kind) {
       case 'side': {
-        s = T.s + lerp(-6, 7, ease(k)); u = T.u + side * 9.5; v = T.v + 0.7 + 0.9 * Math.sin(k * 2.1 + shot.phase);
-        ls = T.s + 1.5; lu = T.u; lv = T.v + 0.15; fov = 50 + 7 * k; break;
+        s = T.s + lerp(-5, 6, ease(k)); u = T.u + side * 8.2; v = T.v + 0.6 + 0.8 * Math.sin(k * 2.1 + shot.phase);
+        ls = T.s + 1.2; lu = T.u; lv = T.v + 0.15; fov = 46 + 6 * k; break;
       }
       case 'frontLow': {
-        s = T.s + lerp(19, 10.5, ease(k)); u = T.u + 3.4 * Math.sin(k * 1.5 + shot.phase); v = T.v - 2.3 + 1.4 * k;
-        ls = T.s; lu = T.u; lv = T.v + 0.5; fov = 63; break;
+        s = T.s + lerp(15, 9, ease(k)); u = T.u + 2.6 * Math.sin(k * 1.5 + shot.phase); v = T.v - 1.9 + 1.2 * k;
+        ls = T.s; lu = T.u; lv = T.v + 0.4; fov = 52; break;
+      }
+      case 'orbit': {
+        const a = lerp(0.35, 2.7, ease(k));
+        s = T.s - Math.cos(a) * 11 + 1; u = T.u + side * Math.sin(a) * 8.2; v = T.v + 1.3 + 0.9 * Math.sin(a * 0.8 + shot.phase * 0.3);
+        ls = T.s + 1.5; lu = T.u; lv = T.v + 0.1; fov = 50 + 4 * Math.sin(a); break;
       }
       case 'wing': {
-        s = T.s - 1.2 + 1.0 * k; u = T.u + side * 3.0; v = T.v + 1.2;
-        ls = T.s + 36; lu = T.u + side * 0.5; lv = T.v + 0.1; fov = 80; roll = -T.steerX * 0.14; break;
+        s = T.s - 1.4 + 1.0 * k; u = T.u + side * 3.0; v = T.v + 1.2;
+        ls = T.s + 20; lu = T.u + side * 0.5; lv = T.v + 0.1; fov = 76; roll = -T.steerX * 0.14; break;
       }
       case 'highChase': {
-        s = T.s - lerp(19, 15, ease(k)); u = T.u * 0.45; v = T.v + lerp(6.5, 9, ease(k));
-        ls = T.s + 7; lu = T.u; lv = T.v; fov = 67; break;
+        s = T.s - lerp(15, 12, ease(k)); u = T.u * 0.45; v = T.v + lerp(5.2, 6.8, ease(k));
+        ls = T.s + 6; lu = T.u; lv = T.v; fov = 58; break;
       }
       case 'crane': {
-        s = T.s - lerp(36, 22, ease(k)); const R = track.radiusAt(s);
-        u = side * R * 0.42; v = R * lerp(0.08, 0.6, ease(k));
-        ls = T.s + 8; lu = T.u * 0.8; lv = T.v; fov = 58 - 3 * k; break;
+        s = T.s - lerp(26, 17, ease(k)); const R = track.radiusAt(s);
+        u = side * R * 0.42; v = R * lerp(0.08, 0.55, ease(k));
+        ls = T.s + 6; lu = T.u * 0.8; lv = T.v; fov = 46 - 3 * k; break;
       }
       default: break;
     }
@@ -143,11 +152,12 @@ export function createDirector({ track, settings = {}, seed = 7 }) {
       shot.t += dt;
       const p = clamp(shot.t / 3.6, 0, 1);
       const a = lerp(0.3, 2.85, ease(p));
-      const s = T.s + (-Math.cos(a) * 11.5 + 4.5), u = T.u + shot.side * Math.sin(a) * 9.5, v = T.v + 1.3 + 1.8 * Math.sin(a * 0.6);
+      const ap = 1 + 0.34 * clamp((1.55 - aspect) / 0.95, 0, 1);            // portrait: stand further back so the craft is not cropped
+      const s = T.s + (-Math.cos(a) * 11.5 * ap + 4.5), u = T.u + shot.side * Math.sin(a) * 9.5 * ap, v = T.v + 1.3 + 1.8 * Math.sin(a * 0.6) * ap;
       corridorPoint(track, s, u, v, 1.2, pose.pos);
       corridorPoint(track, T.s + 3, T.u, T.v + 0.2, 0.3, pose.look);
       placeUp(s);
-      pose.fov = 56 + 9 * Math.sin(a); pose.roll = 0;
+      pose.fov = 56 + 9 * Math.sin(a) + 8 * (ap - 1) / 0.34 * 0.5; pose.roll = 0;
       return 1;
     }
 
@@ -165,7 +175,8 @@ export function createDirector({ track, settings = {}, seed = 7 }) {
     if (shot.kind === 'pass') {
       const tgt = writePass(TT, kk);
       _look.x = damp(_look.x, tgt.x, 9, dt); _look.y = damp(_look.y, tgt.y, 9, dt); _look.z = damp(_look.z, tgt.z, 9, dt);
-      pose.look.copy(_look); placeUp(shot.sC); pose.fov = 56 - 8 * Math.sin(kk * 3.1); pose.roll = 0;
+      pose.look.copy(_look); placeUp(shot.sC);
+      { const b = (kk - 0.42) / 0.24; pose.fov = 34 + 34 * Math.exp(-b * b); } pose.roll = 0;
     } else {
       pose.look.copy(writeShot(shot.kind, TT, kk));
     }

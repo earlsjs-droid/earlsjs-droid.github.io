@@ -36,13 +36,15 @@
   } catch (e) { why = 'Your browser could not start the game.'; }
   window.__dwUnsupported = why || false;
   if (why) de.setAttribute('data-unsupported', '1');
-  window.__dwFail = function (msg, title) {
+  window.__dwFail = function (msg, title, hint) {
     var box = document.getElementById('dw-unsupported');
     if (!box) return;
     var p = box.querySelector('[data-why]');
     if (p && msg) p.textContent = msg;
     var h = box.querySelector('h1');
     if (h && title) h.textContent = title;
+    var sm = box.querySelector('.dw-unsupported-small');
+    if (sm && hint !== undefined) sm.hidden = !hint;
     box.hidden = false;
     var boot = document.getElementById('dw-boot');
     if (boot) boot.hidden = true;
@@ -63,6 +65,72 @@
 <script type="importmap">
 {"imports":{"three":"./vendor/three/three.module.min.js","three/addons/":"./vendor/three/addons/"}}
 </script>
+<!-- Module waterfall: the title graph (main.js and its imports) is preloaded first; the 3D world graph (three.js + every world module) is preloaded
+     at low priority in parallel so it is ready by the time the player presses Race. hrefs equal the import-map-resolved URLs.
+     Regenerate when a js/*.js import changes: node tools/integrator/graph.mjs (scratchpad). -->
+<link rel="modulepreload" href="js/config.js">
+<link rel="modulepreload" href="js/tracks.js">
+<link rel="modulepreload" href="js/audio.js">
+<link rel="modulepreload" href="js/audio_music.js">
+<link rel="modulepreload" href="js/audio_sfx.js">
+<link rel="modulepreload" href="js/audio_dsp.js">
+<link rel="modulepreload" href="js/audio_engine.js">
+<link rel="modulepreload" href="js/input.js">
+<link rel="modulepreload" href="js/storage.js">
+<link rel="modulepreload" href="js/ui.js">
+<link rel="modulepreload" href="vendor/three/three.module.min.js" fetchpriority="low">
+<link rel="modulepreload" href="js/engine.js" fetchpriority="low">
+<link rel="modulepreload" href="js/world.js" fetchpriority="low">
+<link rel="modulepreload" href="js/post.js" fetchpriority="low">
+<link rel="modulepreload" href="js/underwater.js" fetchpriority="low">
+<link rel="modulepreload" href="js/quality.js" fetchpriority="low">
+<link rel="modulepreload" href="js/events.js" fetchpriority="low">
+<link rel="modulepreload" href="js/track.js" fetchpriority="low">
+<link rel="modulepreload" href="js/director.js" fetchpriority="low">
+<link rel="modulepreload" href="js/camera.js" fetchpriority="low">
+<link rel="modulepreload" href="js/craft.js" fetchpriority="low">
+<link rel="modulepreload" href="js/craft_fx.js" fetchpriority="low">
+<link rel="modulepreload" href="js/craft_exhaust.js" fetchpriority="low">
+<link rel="modulepreload" href="js/craft_models.js" fetchpriority="low">
+<link rel="modulepreload" href="js/craft_geo.js" fetchpriority="low">
+<link rel="modulepreload" href="js/craft_mat.js" fetchpriority="low">
+<link rel="modulepreload" href="js/guides.js" fetchpriority="low">
+<link rel="modulepreload" href="js/guides_gate.js" fetchpriority="low">
+<link rel="modulepreload" href="js/guides_util.js" fetchpriority="low">
+<link rel="modulepreload" href="js/guides_lights.js" fetchpriority="low">
+<link rel="modulepreload" href="js/guides_rings.js" fetchpriority="low">
+<link rel="modulepreload" href="js/guides_obstacles.js" fetchpriority="low">
+<link rel="modulepreload" href="js/guides_models.js" fetchpriority="low">
+<link rel="modulepreload" href="js/guides_pearls.js" fetchpriority="low">
+<link rel="modulepreload" href="js/fauna.js" fetchpriority="low">
+<link rel="modulepreload" href="js/flora_occ.js" fetchpriority="low">
+<link rel="modulepreload" href="js/flora_plan.js" fetchpriority="low">
+<link rel="modulepreload" href="js/flora_compose.js" fetchpriority="low">
+<link rel="modulepreload" href="js/flora_geo.js" fetchpriority="low">
+<link rel="modulepreload" href="js/flora_place.js" fetchpriority="low">
+<link rel="modulepreload" href="js/flora_parts.js" fetchpriority="low">
+<link rel="modulepreload" href="js/flora_wreck.js" fetchpriority="low">
+<link rel="modulepreload" href="js/fauna_shader.js" fetchpriority="low">
+<link rel="modulepreload" href="js/fauna_geo.js" fetchpriority="low">
+<link rel="modulepreload" href="js/flora.js" fetchpriority="low">
+<link rel="modulepreload" href="js/env.js" fetchpriority="low">
+<link rel="modulepreload" href="js/env_util.js" fetchpriority="low">
+<link rel="modulepreload" href="js/env_far.js" fetchpriority="low">
+<link rel="modulepreload" href="js/env_vents.js" fetchpriority="low">
+<link rel="modulepreload" href="js/env_particles.js" fetchpriority="low">
+<link rel="modulepreload" href="js/env_rays.js" fetchpriority="low">
+<link rel="modulepreload" href="js/env_seabed.js" fetchpriority="low">
+<link rel="modulepreload" href="js/race.js" fetchpriority="low">
+<link rel="modulepreload" href="js/race_ai.js" fetchpriority="low">
+<link rel="modulepreload" href="js/race_physics.js" fetchpriority="low">
+<link rel="modulepreload" href="js/course.js" fetchpriority="low">
+<link rel="modulepreload" href="js/terrain.js" fetchpriority="low">
+<link rel="modulepreload" href="vendor/three/addons/postprocessing/Pass.js" fetchpriority="low">
+<link rel="modulepreload" href="vendor/three/addons/postprocessing/RenderPass.js" fetchpriority="low">
+<link rel="modulepreload" href="vendor/three/addons/postprocessing/EffectComposer.js" fetchpriority="low">
+<link rel="modulepreload" href="vendor/three/addons/postprocessing/MaskPass.js" fetchpriority="low">
+<link rel="modulepreload" href="vendor/three/addons/postprocessing/ShaderPass.js" fetchpriority="low">
+<link rel="modulepreload" href="vendor/three/addons/shaders/CopyShader.js" fetchpriority="low">
 </head>
 <body>
 <canvas id="dw-canvas" aria-label="DEEPWAKE game view" role="img"></canvas>

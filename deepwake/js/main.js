@@ -32,7 +32,7 @@ const URLP = {
 // ---------------------------------------------------------------------------------------------------------------------------
 const S = storage.getSettings();                    // LIVE settings object shared with every module (reduceMotion, camMode, ...)
 const G = {
-  state: 'boot', prev: 'title', stateT: 0, engine: null, enginePromise: null, buildPromise: null,
+  state: 'boot', prev: 'title', stateT: 0, stateR: 0, engine: null, enginePromise: null, buildPromise: null,
   trackIndex: URLP.track !== null ? URLP.track : clamp(S.lastTrack | 0, 0, TRACKS.length - 1),
   difficulty: URLP.diff || S.difficulty, laps: URLP.laps || 3, seed: URLP.seed,
   gridT: 0, finishT: 0, busy: false, manual: URLP.manual, botOn: URLP.bot, bot: null, usedBot: URLP.bot,
@@ -44,7 +44,7 @@ let resolveReady; const readyPromise = new Promise((r) => { resolveReady = r; })
 
 function setState(s) {
   if (G.state === s) return;
-  G.prev = G.state; G.state = s; G.stateT = 0;
+  G.prev = G.state; G.state = s; G.stateT = 0; G.stateR = 0;
   DOC.setAttribute('data-dw-state', s);
 }
 
@@ -109,6 +109,7 @@ function startTitleMusic(idx) {
 
 function showTitleScreen() {
   setState('title');
+  if (G.engine) G.engine.setLensShift(1);
   ui.showHUD(false);
   ui.showTitle();
   startTitleMusic(G.trackIndex);
@@ -149,7 +150,7 @@ async function ensureWorld(trackIndex, onProgress) {
 async function bootWorld() {
   try {
     await ensureWorld(G.trackIndex, null);
-    if (G.state === 'title') { G.engine.directorStart('attract'); fadeWorld(true); }
+    if (G.state === 'title') { G.engine.directorStart('attract'); G.engine.setLensShift(1); fadeWorld(true); }
     G.titleTrack = G.trackIndex;
     await finishReady();
   } catch (e) { fatal(e, 'world'); }
@@ -172,7 +173,7 @@ async function play({ trackIndex, difficulty, quality }) {
   G.busy = false;
 }
 
-async function beginRace(trackIndex, { difficulty, quality, laps, seed } = {}) {
+async function beginRace(trackIndex, { difficulty, quality, laps, seed, hookQuality = false } = {}) {
   setState('loading');
   safeAudio(() => audio.unlock());
   input.setEnabled(false);
@@ -183,7 +184,7 @@ async function beginRace(trackIndex, { difficulty, quality, laps, seed } = {}) {
   if (laps) G.laps = laps;
   if (seed !== undefined) G.seed = seed;
   const engine = await loadEngine();
-  if (quality !== undefined && quality !== null && URLP.q === null && quality !== G.qualityPref && quality !== S.quality) engine.setQualityMode(quality);
+  if (quality !== undefined && quality !== null && (URLP.q === null || hookQuality) && (hookQuality || (quality !== G.qualityPref && quality !== S.quality))) engine.setQualityMode(quality);
   await ensureWorld(trackIndex, (text, p) => ui.showLoading(text, 0.04 + 0.96 * p));
   const mk = URLP.bot || G.botOn ? await import('./bot.js') : null;
   launchRace(mk);
@@ -191,6 +192,7 @@ async function beginRace(trackIndex, { difficulty, quality, laps, seed } = {}) {
 
 function launchRace(botMod) {
   const engine = G.engine, world = engine.world;
+  engine.setLensShift(0);
   const race = engine.startRace({ demo: false, difficulty: G.difficulty, laps: G.laps, seed: G.seed });
   G.bot = botMod && G.botOn ? botMod.createBot(race) : null;
   prepareHints();
@@ -357,7 +359,7 @@ function tick(dt, rawMs, inputOverride, fast) {
   const flags = input.poll();
   handleFlags(flags);
   const engine = G.engine;
-  G.stateT += dt;
+  G.stateT += dt; G.stateR += Math.min(rawMs, 1000) / 1000;      // game time / wall time in the current state
   if (!engine || !engine.world || engine.building || engine.lost) return;
   const world = engine.world;
   const st = G.state;
@@ -401,7 +403,7 @@ function tick(dt, rawMs, inputOverride, fast) {
 
   // adaptive quality + overlays (never while counting down / paused)
   if (!G.manual && rawMs > 0) {
-    const active = (st === 'racing' || st === 'title' || st === 'finished' || st === 'results') && G.stateT > 2 && !document.hidden;
+    const active = ((st === 'racing' || st === 'title' || st === 'finished' || st === 'results') && G.stateR > 2 || (st === 'grid' && G.stateR > 0.8)) && !document.hidden;
     engine.qm.update(rawMs, active);
   }
   G.fpsT -= dt;
@@ -417,7 +419,7 @@ function loop(now) {
   const rawMs = G.lastNow ? now - G.lastNow : 16.7;
   G.lastNow = now;
   if (G.manual) return;
-  const dt = clamp(rawMs / 1000, 0, 0.05);
+  const dt = clamp(rawMs / 1000, 0, (G.state === 'grid' || G.state === 'countdown') ? 0.1 : 0.05);   // the start sequence may run up to 2x slow-mo on very slow devices
   try { tick(dt, rawMs, undefined, false); } catch (e) { logOnce('tick', e); }
 }
 
@@ -434,15 +436,14 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) { pau
 window.addEventListener('blur', () => { if (!G.manual) pauseGame(); });
 
 function onContextLost() {
-  if (window.__dwFail) window.__dwFail('The graphics context was lost (the browser or GPU reset it). Reloading usually fixes this.', 'Graphics reset');
+  // the engine stops rendering while the context is gone; three.js re-uploads everything lazily if the browser restores it
+  if (window.__dwFail) window.__dwFail('The graphics context was lost (the browser or GPU reset it). If it does not come back by itself, reloading fixes it.', 'Graphics reset', '');
 }
 function onContextRestored() {
   const box = document.getElementById('dw-unsupported'); if (box) box.hidden = true;
-  if (G.engine && G.engine.world) {
-    const idx = G.engine.world.trackIndex;
-    G.engine.world.dispose(); G.engine.world.disposed = true;
-    G.buildPromise = G.engine.build(idx, { onProgress: null }).then(() => { G.engine.directorStart('attract'); showTitleScreen(); });
-  }
+  const sm = box && box.querySelector('.dw-unsupported-small'); if (sm) sm.hidden = false;
+  G.lastNow = 0;
+  if (G.engine) G.engine.resize(true);
 }
 
 let dbgEl = null;
@@ -462,6 +463,7 @@ function updateDbg(engine) {
 function start() {
   requestAnimationFrame(loop);
   if (URLP.auto) {
+    DOC.setAttribute('data-booted', '');
     (async () => {
       try {
         await beginRace(G.trackIndex, { difficulty: G.difficulty, laps: G.laps, seed: G.seed, quality: undefined });
@@ -530,7 +532,7 @@ const hook = {
     G.busy = true;
     try {
       await beginRace(clamp((o.trackIndex === undefined ? G.trackIndex : o.trackIndex) | 0, 0, TRACKS.length - 1),
-        { difficulty: o.difficulty, quality: o.quality, laps: o.laps, seed: o.seed });
+        { difficulty: o.difficulty, quality: o.quality, laps: o.laps, seed: o.seed, hookQuality: o.quality !== undefined });
     } finally { G.busy = false; }
     return G.state;
   },

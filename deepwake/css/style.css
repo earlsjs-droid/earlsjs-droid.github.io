@@ -83,7 +83,10 @@ body {
   background: var(--navy-1);
   touch-action: none; outline: none;
   z-index: 0;
+  opacity: 0; transition: opacity .9s ease;      /* main.js sets data-world on <html> once a world is drawing: the attract scene fades in behind the menu */
 }
+:root[data-world] #dw-canvas { opacity: 1; }
+@media (prefers-reduced-motion: reduce) { #dw-canvas { transition-duration: .01s; } }
 #dw-touch { position: fixed; inset: 0; z-index: 5; pointer-events: none; }
 #dw-ui { position: fixed; inset: 0; z-index: 10; pointer-events: none; }
 

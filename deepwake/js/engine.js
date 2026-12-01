@@ -31,6 +31,7 @@ export async function createEngine({ canvas, settings, ui, audio, flow, qualityM
   let cssW = 0, cssH = 0, curDpr = 0, lost = false, building = false;
   const blend = new CamPose();
   let frameMs = 16.7;
+  const lens = { want: 0, cur: 0, applied: 0, x: 0, y: 0 };      // title-screen lens shift: slides the scene into the free part of the layout
 
   // ------------------------------------------------------------------------------------------------ quality
   const qm = createQuality({
@@ -88,6 +89,22 @@ export async function createEngine({ canvas, settings, ui, audio, flow, qualityM
     if (post) post.flash(world && world.biome.water ? world.biome.water.near : '#9ff', 0.3, 0.3);
   }
 
+  /** Lens shift (camera.setViewOffset): content slides left (landscape) or up (portrait) by `cur` of the viewport so the attract scene
+   *  sits in the part of the title layout that the menu does not cover. Only touches the projection when the value actually changes. */
+  function stepLens(dt) {
+    const k = 1 - Math.exp(-3.2 * Math.min(Math.max(dt, 0), 0.1));
+    lens.cur += (lens.want - lens.cur) * (dt > 0 ? k : 1);
+    if (Math.abs(lens.cur - lens.want) < 0.0008) lens.cur = lens.want;
+  }
+  function applyLens() {
+    const a = camera.aspect;
+    const x = a > 1.25 ? lens.cur * 0.16 : 0, y = a <= 1.25 ? lens.cur * 0.12 : 0;
+    if (Math.abs(x - lens.x) < 1e-4 && Math.abs(y - lens.y) < 1e-4 && lens.applied === (cssW + cssH * 4096)) return;
+    lens.x = x; lens.y = y; lens.applied = cssW + cssH * 4096;
+    if (x === 0 && y === 0) { if (camera.view) camera.clearViewOffset(); }
+    else camera.setViewOffset(cssW, cssH, x * cssW, y * cssH, cssW, cssH);
+  }
+
   // ------------------------------------------------------------------------------------------------ engine API
   const engine = {
     renderer, scene, camera, stage, events, qm,
@@ -132,6 +149,8 @@ export async function createEngine({ canvas, settings, ui, audio, flow, qualityM
     directorStop() { if (director) director.stop(); },
 
     setPaused(on) { if (post) post.setPaused(!!on); },
+    /** 0..1: slide the scene towards the free part of the title layout (0 = centred) */
+    setLensShift(v) { lens.want = Math.max(0, Math.min(1, v || 0)); },
 
     setQualityMode(mode) {
       const t = qm.setMode(mode);
@@ -147,18 +166,20 @@ export async function createEngine({ canvas, settings, ui, audio, flow, qualityM
      */
     frame(dt, sim, input, rawMs, render = true) {
       if (!world || lost) return;
-      if (rawMs > 0 && rawMs < 250) frameMs += (rawMs - frameMs) * 0.08;
+      if (rawMs > 0) frameMs += (Math.min(rawMs, 1000) - frameMs) * 0.08;
       const race = world.race, racers = race.racers, player = racers[0];
       if (sim && dt > 0) world.simulate(dt, input);
       // camera
       rig.update(dt, player);
       let wgt = 0;
       if (director.mode !== 'off') wgt = director.update(dt, racers, player, rig.pose, camera.aspect);
+      stepLens(dt);
       if (!render) return;                          // fast-forward (tests): simulation + camera smoothing only
       let pose = rig.pose;
       if (wgt >= 0.999) pose = director.pose;
       else if (wgt > 0.001) { blend.blend(rig.pose, director.pose, wgt); pose = blend; }
       rig.apply(camera, pose);
+      applyLens();
       const pc = world.crafts[0];
       if (pc) pc.object3D.visible = !(rig.hidesCraft && wgt < 0.5 && !world.demo);
       camera.updateMatrixWorld();

@@ -20,6 +20,7 @@ import { createFlora } from './flora.js';
 import { createFauna } from './fauna.js';
 import { createGuides } from './guides.js';
 import { createCraft, createCraftFX } from './craft.js';
+import { setHazards } from './camera.js';
 import { mulberry32, hashString, clamp, GAME } from './config.js';
 
 /** Resolve after the browser had a chance to paint (rAF + timeout fallback for hidden tabs). */
@@ -57,6 +58,7 @@ export async function buildWorld({ stage, trackIndex, quality = 2, settings, onP
   const course = generateCourse(track, trackDef.seed);
   await step('Charting the circuit', 0.10);
   const terrain = createTerrainField(track, biome, trackDef.seed);
+  setHazards(course, track.length);                 // the camera rigs keep out of obstacle spheres
 
   await step('Flooding the course', 0.16);
   uw.initUnderwater({ THREE, scene, renderer, biome, quality });
@@ -178,7 +180,7 @@ export async function buildWorld({ stage, trackIndex, quality = 2, settings, onP
       crafts.length = 0;
       kill('fx', fx); kill('guides', guides); kill('fauna', fauna); kill('flora', flora); kill('env', env); kill('backdrop', backdrop);
       // safety net: anything a module left in the scene is freed here
-      for (let i = scene.children.length - 1; i >= 0; i--) { const o = scene.children[i]; scene.remove(o); disposeObject(o); }
+      for (let i = scene.children.length - 1; i >= 0; i--) { const o = scene.children[i]; if (o === camera || o.isCamera) continue; scene.remove(o); disposeObject(o); }
       world.race = null;
     },
   };

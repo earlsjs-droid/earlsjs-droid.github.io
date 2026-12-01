@@ -35,8 +35,8 @@ export function createEvents(h) {
         guides.setCountdownLights(0);
         if (!demo) {
           ui.showCountdown(0); audio.sfx('countGo');
-          if (post) post.flash('#ffffff', 0.12, 0.35);
-          rig.kick(0.35); rig.shake(0.12);
+          if (post) post.flash('#ffffff', 0.07, 0.3);
+          rig.kick(0.25); rig.shake(0.1);
           h.flow.onGo();
         }
         break;

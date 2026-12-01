@@ -62,10 +62,12 @@ export function createQuality({ apply, setScale, mode = 'auto', settings = {} })
     setMode(m) { resolve(m); return S.tier; },
     /** report one frame; `ms` = wall-clock frame time, `active` = adaptation allowed right now. */
     update(ms, active) {
-      if (S.mode !== 'auto' || !active || !(ms > 0) || ms > 250) return;
-      const dt = ms / 1000;
+      if (S.mode !== 'auto' || !active || !(ms > 0)) return;
+      // A single very long frame (shader compile, tab switch) barely moves the EMA, but sustained slowness (even >250 ms per frame on
+      // a weak device) must still be seen, so long frames are clamped rather than ignored.
+      const dt = Math.min(ms, 1000) / 1000;
       S.clock += dt; S.cool -= dt; S.sinceTier += dt;
-      S.ema += (ms - S.ema) * 0.07;
+      S.ema += (Math.min(ms, 400) - S.ema) * 0.07;
       if (S.ema > 22) { S.lowT += dt; S.highT = 0; }
       else if (S.ema < 12) { S.highT += dt; S.lowT = 0; }
       else { S.lowT = 0; S.highT = 0; }
