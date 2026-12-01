@@ -18,8 +18,8 @@ export const CAMERA_MODES = ['chase', 'near', 'cockpit'];
 
 const MODES = {
   //            behind  above  look-ahead  base vFOV  speed pull  lateral follow  lag (1/s)
-  chase:   { back: 8.4, height: 2.35, ahead: 26, fov: 72, pull: 2.8, follow: 0.74, lag: 5.2, hide: false },
-  near:    { back: 5.2, height: 1.45, ahead: 20, fov: 76, pull: 1.7, follow: 0.88, lag: 7.5, hide: false },
+  chase:   { back: 7.0, height: 2.2, ahead: 24, fov: 68, pull: 2.0, follow: 0.74, lag: 5.2, hide: false },
+  near:    { back: 4.8, height: 1.4, ahead: 18, fov: 72, pull: 1.3, follow: 0.88, lag: 7.5, hide: false },
   cockpit: { back: -0.9, height: 0.55, ahead: 34, fov: 82, pull: 0, follow: 1.0, lag: 45, hide: true },
 };
 
@@ -113,7 +113,7 @@ export function fovForAspect(baseV, aspect) {
 export function createCameraRig({ camera, track, settings = {} }) {
   const pose = new CamPose();
   let mode = 'chase';
-  const S = { camU: 0, camV: 0, back: 8.4, boostK: 0, kick: 0, steer: 0, trauma: 0, t: 0, hScale: 1, init: false };
+  const S = { camU: 0, camV: 0, back: 7.0, boostK: 0, kick: 0, steer: 0, trauma: 0, t: 0, hScale: 1, init: false };
   const _fwd = new THREE.Vector3(), _right = new THREE.Vector3();
   const sh = { x: 0, y: 0, r: 0 };
 
@@ -134,7 +134,7 @@ export function createCameraRig({ camera, track, settings = {} }) {
     if (!S.init) { S.init = true; snap(r); }
 
     // arm length: speed pull-back + boost drag-back; portrait screens sit further back and higher so the rings stay in view
-    let backT = P.back * (1 + 0.30 * ap) + (P.pull * sp01 + 1.5 * S.boostK) * (cm < 1 ? 0.4 : 1);
+    let backT = P.back * (1 + 0.30 * ap) + (P.pull * sp01 + 1.2 * S.boostK) * (cm < 1 ? 0.4 : 1);
     if (P.hide) backT = P.back;
     S.back = damp(S.back, backT, 6, dt);
     S.hScale = damp(S.hScale, 1 + 0.42 * ap, 4, dt);
@@ -150,7 +150,7 @@ export function createCameraRig({ camera, track, settings = {} }) {
     const lu = lerp(S.camU, r.u, 0.7), lv = lerp(S.camV, r.v, 0.7) + (P.hide ? 0 : 0.15);
     corridorPoint(track, r.s + P.ahead, lu, lv, 0.4, pose.look);
 
-    const kickFov = (14 * S.boostK + 4 * sp01 + 9 * S.kick) * cm;
+    const kickFov = (11 * S.boostK + 3 * sp01 + 8 * S.kick) * cm;
     pose.fov = fovForAspect(P.fov, aspect) + kickFov;
     pose.roll = settings.reduceMotion ? 0 : -clamp(S.steer, -1, 1) * (P.hide ? 0.09 : 0.17);
     return pose;
@@ -196,6 +196,8 @@ export function createCameraRig({ camera, track, settings = {} }) {
     kick(a = 0.5) { S.kick = Math.min(1, S.kick + a); },
     shake(a = 0.3) { S.trauma = Math.min(1, S.trauma + a); },
     get trauma() { return S.trauma; },
+    /** dev/tuning: patch the parameters of a mode at runtime, e.g. rig.tune('chase', { back: 7, fov: 66 }) */
+    tune(m, patch) { if (MODES[m]) Object.assign(MODES[m], patch); return MODES[m]; },
   };
   return rig;
 }

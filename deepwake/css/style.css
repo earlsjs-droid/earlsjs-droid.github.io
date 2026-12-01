@@ -148,7 +148,7 @@ kbd {
 .dw-scrim--full { background: radial-gradient(120% 110% at 50% 40%, rgba(2, 16, 30, .72), rgba(1, 8, 18, .9)); }
 .dw-scrim--loading { background: radial-gradient(120% 100% at 50% 30%, #0b4468 0%, #04182b 55%, #010a14 100%); }
 .dw-scrim--pause { background: rgba(1, 8, 18, .58); -webkit-backdrop-filter: blur(7px) saturate(.8); backdrop-filter: blur(7px) saturate(.8); }
-.dw-scrim--results { background: radial-gradient(120% 110% at 30% 30%, rgba(4, 28, 48, .78), rgba(1, 8, 18, .93)); }
+.dw-scrim--results { background: radial-gradient(120% 110% at 30% 30%, rgba(4, 28, 48, .58), rgba(1, 8, 18, .82)); }
 .dw-screen > :not(.dw-scrim) { position: relative; z-index: 1; }
 
 /* dark glass */

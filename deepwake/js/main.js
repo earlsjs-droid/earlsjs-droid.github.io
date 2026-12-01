@@ -178,7 +178,8 @@ async function beginRace(trackIndex, { difficulty, quality, laps, seed, hookQual
   safeAudio(() => audio.unlock());
   input.setEnabled(false);
   ui.showHUD(false);
-  ui.showLoading('Loading', 0.02);
+  const eng0 = G.engine;
+  if (!eng0 || !eng0.world || eng0.building || eng0.world.trackIndex !== trackIndex) ui.showLoading('Loading', 0.02);   // no loading flash when the world is already built
   G.trackIndex = trackIndex;
   if (difficulty) G.difficulty = difficulty;
   if (laps) G.laps = laps;
@@ -432,6 +433,12 @@ function logOnce(key, e) {
 // ---------------------------------------------------------------------------------------------------------------------------
 // pause on hide / blur, context loss, debug overlay
 // ---------------------------------------------------------------------------------------------------------------------------
+// P toggles pause (Esc resumes through the menu itself; input is disabled while paused so P is handled here)
+window.addEventListener('keydown', (e) => {
+  if (e.code !== 'KeyP' || e.repeat || G.state !== 'paused') return;
+  const b = document.querySelector('.dw-pause [data-act="resume"]');
+  if (b) b.click();
+}, true);                                          // capture: the menu layer stops propagation of its own key presses
 document.addEventListener('visibilitychange', () => { if (document.hidden) { pauseGame(); } else { G.lastNow = 0; } });
 window.addEventListener('blur', () => { if (!G.manual) pauseGame(); });
 

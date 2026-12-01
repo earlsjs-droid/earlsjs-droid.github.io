@@ -134,8 +134,8 @@ export function createDirector({ track, settings = {}, seed = 7 }) {
       const T = player;
       // orbit: a = 0 is exactly behind the craft (the chase-rig position), a > 0 swings round towards the front
       const a = (1 - ease(Math.pow(p, 0.85))) * 2.35;
-      const r = lerp(6.2, 8.6, ease(p)) * (1 + 0.28 * clamp((1.55 - aspect) / 0.95, 0, 1));
-      const h = lerp(1.0, 2.4, ease(p)) * (1 + 0.3 * clamp((1.55 - aspect) / 0.95, 0, 1));
+      const r = lerp(5.6, 7.0, ease(p)) * (1 + 0.3 * clamp((1.55 - aspect) / 0.95, 0, 1));       // ends exactly at the chase rig's rest position
+      const h = lerp(1.0, 2.2, ease(p)) * (1 + 0.42 * clamp((1.55 - aspect) / 0.95, 0, 1));
       const s = T.s - r * Math.cos(a), u = T.u + shot.side * r * Math.sin(a);
       corridorPoint(track, s, u, T.v + h, 1.2, pose.pos);
       corridorPoint(track, T.s + 1.8, T.u, T.v + 0.15, 0.3, _look);
