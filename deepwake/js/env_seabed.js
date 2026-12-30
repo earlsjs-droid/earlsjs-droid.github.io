@@ -32,6 +32,9 @@ uniform vec3 uEnvRock;
 uniform vec4 uEnvB;        // xy unit horizontal sun direction, zw unit ripple direction
 uniform vec3 uEnvGlowA;
 uniform vec3 uEnvGlowB;
+uniform vec4 uEnvWall;     // xyz direction TO the wall light (world), w strength (0 = off)
+uniform vec3 uEnvWallA;    // its colour
+uniform vec3 uEnvWallB;    // colour of its mirror twin (opposite azimuth)
 varying float vEnvSand;
 varying vec3 vEnvPos;
 varying vec3 vEnvNrm;
@@ -147,6 +150,18 @@ const FRAG_NORMAL = /* glsl */`
 		normal = normalize(abs(fDet) * normal - grad);
 	}
 `;
+// added as reflected light (not emissive) so the underwater absorption and fog treat it like the sun
+const FRAG_WALL = /* glsl */`
+#include <lights_fragment_end>
+	if (uEnvWall.w > 0.001) {
+		// two low lights from opposite sides: whichever way a wall faces, one of them rakes across its gullies
+		vec3 wN = inverseTransformDirection(normal, viewMatrix);
+		float wSteep = 1.0 - smoothstep(0.6, 0.92, envN.y);
+		float k1 = max(dot(wN, uEnvWall.xyz), 0.0);
+		float k2 = max(dot(wN, vec3(-uEnvWall.x, uEnvWall.y, -uEnvWall.z)), 0.0);
+		reflectedLight.directDiffuse += diffuseColor.rgb * (uEnvWallA * (k1 * k1) + uEnvWallB * (k2 * k2)) * (wSteep * uEnvWall.w);
+	}
+`;
 const FRAG_EMISSIVE = /* glsl */`
 #include <emissivemap_fragment>
 	if (uEnvA.y > 0.001) {
@@ -201,11 +216,22 @@ export function createSeabed(ctx, shared) {
     uEnvB: { value: new THREE.Vector4(sunXZ[0], sunXZ[1], 0.8, 0.6) },
     uEnvGlowA: { value: new THREE.Color(P.glowA || '#38f2ff') },
     uEnvGlowB: { value: new THREE.Color(P.glowB || '#ff3df0') },
+    uEnvWall: { value: new THREE.Vector4(0, 1, 0, 0) },
+    uEnvWallA: { value: new THREE.Color(0, 0, 0) },
+    uEnvWallB: { value: new THREE.Color(0, 0, 0) },
   };
+  const WL = biome.wallLight;
+  if (WL && WL.strength > 0) {
+    const az = (WL.azimuth || 0) * Math.PI / 180, el = (WL.elevation ?? 25) * Math.PI / 180;
+    U.uEnvWall.value.set(Math.cos(az) * Math.cos(el), Math.sin(el), Math.sin(az) * Math.cos(el), WL.strength);
+    U.uEnvWallA.value.set(WL.color || '#ffffff');
+    U.uEnvWallB.value.set(WL.color2 || WL.color || '#ffffff');
+  }
   // ripple crest direction: perpendicular-ish to the sun azimuth (stable, per biome)
   { const a = (seed % 628) / 100; U.uEnvB.value.z = Math.cos(a); U.uEnvB.value.w = Math.sin(a); }
   const material = new THREE.MeshLambertMaterial({ vertexColors: true, color: 0xffffff });
   material.name = 'DeepwakeSeabed';
+  material.userData.envUniforms = U;     // test / tuning access
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, U);
     shader.vertexShader = shader.vertexShader
@@ -215,6 +241,7 @@ export function createSeabed(ctx, shared) {
       .replace('#include <common>', '#include <common>\n' + FRAG_DECL)
       .replace('#include <color_fragment>', FRAG_ALBEDO)
       .replace('#include <normal_fragment_maps>', FRAG_NORMAL)
+      .replace('#include <lights_fragment_end>', FRAG_WALL)
       .replace('#include <emissivemap_fragment>', FRAG_EMISSIVE);
   };
   uw.patchMaterial(material, { caustics: true, absorb: true });

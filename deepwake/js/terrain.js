@@ -16,7 +16,7 @@
 //   ceiling(x,z) = baked, eroded+blurred envelope of per-centerline-sample "cones": flat at P.y - r - 3 across the
 //                  corridor footprint, rising smoothly (quadratic) away from it;
 //   floorY      = smoothMin(natural, ceiling)   (smooth-min is always <= min, so the guarantee survives smoothing),
-//                  minus erosion gullies and ledges on slopes (trench and fleet; only ever carves downward).
+//                  minus erosion gullies and ledges on slopes (trench only; only ever carves downward).
 import { mulberry32, clamp, smoothstep, lerp } from './config.js';
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -110,8 +110,7 @@ function smin(a, b, k) {
 // per-biome terrain character --------------------------------------------------------------------------------
 const CHARACTER = {
   shallows: { clear: 12, follow0: 40, follow1: 240, farAmp: 7, dune: 3.4, duneWL: 75, ridge: 15, ridgeWL: 190, ridgeFrom: 24, mound: 0, wall: 0, rock: 0.25, sand: 0.92, erode: null },
-  fleet:    { clear: 20, follow0: 50, follow1: 220, farAmp: 3, dune: 1.3, duneWL: 190, ridge: 9, ridgeWL: 320, ridgeFrom: 45, mound: 1, wall: 0, rock: 0.35, sand: 0.8,
-              erode: { depth: 4, wl: 42, fine: 1.6, fineWl: 21, ledge: 0.3, band: 9 } },
+  fleet:    { clear: 20, follow0: 50, follow1: 220, farAmp: 3, dune: 1.3, duneWL: 190, ridge: 9, ridgeWL: 320, ridgeFrom: 45, mound: 1, wall: 0, rock: 0.35, sand: 0.8, erode: null },
   trench:   { clear: 9, follow0: 22, follow1: 115, farAmp: 8, dune: 0.8, duneWL: 90, ridge: 0, ridgeWL: 120, ridgeFrom: 25, mound: 0, wall: 1, rock: 1, sand: 0.22,
               erode: { depth: 7, wl: 46, fine: 2.6, fineWl: 22, ledge: 0.5, band: 11 } },
 };

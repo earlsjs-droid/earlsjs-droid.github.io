@@ -272,6 +272,8 @@ export const TRACKS = [
       water: { near: '#0b3b63', far: '#010813', density: 0.0205 },
       light: { sunColor: '#4a7fa8', sunIntensity: 0.4, sunDir: [0.1, -1, 0.08], skyAmbient: '#1a4a7a', groundAmbient: '#0a1030', ambientIntensity: 0.5 },
       caustics: 0.08, godRays: 0.18, snow: 0.9, glow: 1,
+      // faint low light raking across the canyon walls (seabed only) so the eroded gullies and ledges read
+      wallLight: { color: '#4f86ff', color2: '#8a5cff', strength: 10, azimuth: 35, elevation: 25 },
       bloom: { strength: 1.25, radius: 0.8, threshold: 0.45 },
       grade: { saturation: 1.2, contrast: 1.15, tint: '#dfe9ff', vignette: 0.55 },
       palette: {
