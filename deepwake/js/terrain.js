@@ -1,7 +1,7 @@
 // terrain.js — pure-math seabed height field for a circuit (no THREE meshes; env.js turns it into geometry).
 //
 //   const terrain = createTerrainField(track, biome, seed);
-//   terrain.floorY(x, z)  -> y (negative)    smooth, deterministic, always below y = -6
+//   terrain.floorY(x, z, cell?) -> y (negative)  deterministic, always below y = -6; `cell` = mesh spacing (LOD)
 //   terrain.normalAt(x, z, out) -> out       unit normal (Vector3-like: needs .set or x/y/z fields)
 //   terrain.sandAmount(x, z) -> 0..1         0 = bare rock, 1 = clean sand (vertex colouring)
 //   terrain.bounds = { minX, maxX, minZ, maxZ }
@@ -15,7 +15,8 @@
 //                  ridges, silt mounds, canyon walls, rock) — all analytic noise on top of three baked coarse grids;
 //   ceiling(x,z) = baked, eroded+blurred envelope of per-centerline-sample "cones": flat at P.y - r - 3 across the
 //                  corridor footprint, rising smoothly (quadratic) away from it;
-//   floorY      = smoothMin(natural, ceiling)   (smooth-min is always <= min, so the guarantee survives smoothing).
+//   floorY      = smoothMin(natural, ceiling)   (smooth-min is always <= min, so the guarantee survives smoothing),
+//                  minus erosion gullies and ledges on slopes (trench and fleet; only ever carves downward).
 import { mulberry32, clamp, smoothstep, lerp } from './config.js';
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -108,9 +109,11 @@ function smin(a, b, k) {
 
 // per-biome terrain character --------------------------------------------------------------------------------
 const CHARACTER = {
-  shallows: { clear: 12, follow0: 40, follow1: 240, farAmp: 7, dune: 3.4, duneWL: 75, ridge: 15, ridgeWL: 190, ridgeFrom: 24, mound: 0, wall: 0, rock: 0.25, sand: 0.92 },
-  fleet:    { clear: 20, follow0: 50, follow1: 220, farAmp: 3, dune: 1.3, duneWL: 190, ridge: 9, ridgeWL: 320, ridgeFrom: 45, mound: 1, wall: 0, rock: 0.35, sand: 0.8 },
-  trench:   { clear: 9, follow0: 22, follow1: 115, farAmp: 8, dune: 0.8, duneWL: 90, ridge: 0, ridgeWL: 120, ridgeFrom: 25, mound: 0, wall: 1, rock: 1, sand: 0.22 },
+  shallows: { clear: 12, follow0: 40, follow1: 240, farAmp: 7, dune: 3.4, duneWL: 75, ridge: 15, ridgeWL: 190, ridgeFrom: 24, mound: 0, wall: 0, rock: 0.25, sand: 0.92, erode: null },
+  fleet:    { clear: 20, follow0: 50, follow1: 220, farAmp: 3, dune: 1.3, duneWL: 190, ridge: 9, ridgeWL: 320, ridgeFrom: 45, mound: 1, wall: 0, rock: 0.35, sand: 0.8,
+              erode: { depth: 4, wl: 42, fine: 1.6, fineWl: 21, ledge: 0.3, band: 9 } },
+  trench:   { clear: 9, follow0: 22, follow1: 115, farAmp: 8, dune: 0.8, duneWL: 90, ridge: 0, ridgeWL: 120, ridgeFrom: 25, mound: 0, wall: 1, rock: 1, sand: 0.22,
+              erode: { depth: 7, wl: 46, fine: 2.6, fineWl: 22, ledge: 0.5, band: 11 } },
 };
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -266,10 +269,82 @@ export function createTerrainField(track, biome, seed = 1) {
     return out;
   }
 
-  function floorY(x, z) {
+  // --- erosion: gullies and rock ledges on slopes -------------------------------------------------------------------
+  // Both only ever LOWER the floor, and are applied after the corridor clamp, so the HARD GUARANTEE still holds.
+  // Gully direction comes from a coarse, blurred copy of the uneroded floor: stripes run downhill, and the second
+  // octave is steered by the first one's own slopes, which makes the small gullies branch into the big ones.
+  const ER = C.erode, EC = 8;
+  let gGx = null, gGz = null;
+  if (ER) {
+    const base = new Grid(bounds.minX, bounds.minZ, bounds.maxX, bounds.maxZ, EC, 0);
+    for (let j = 0; j < base.nz; j++) {
+      const z = base.minZ + j * EC;
+      for (let i = 0; i < base.nx; i++) {
+        const x = base.minX + i * EC;
+        natural(x, z, tmp);
+        base.a[j * base.nx + i] = smin(tmp.h, gCeil.at(x, z), 3.5);
+      }
+    }
+    blur(base, 2);
+    gGx = new Grid(bounds.minX, bounds.minZ, bounds.maxX, bounds.maxZ, EC, 0);
+    gGz = new Grid(bounds.minX, bounds.minZ, bounds.maxX, bounds.maxZ, EC, 0);
+    const { nx, nz, a } = base;
+    for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) {
+      const k = j * nx + i;
+      gGx.a[k] = (a[j * nx + Math.min(nx - 1, i + 1)] - a[j * nx + Math.max(0, i - 1)]) / (2 * EC);
+      gGz.a[k] = (a[Math.min(nz - 1, j + 1) * nx + i] - a[Math.max(0, j - 1) * nx + i]) / (2 * EC);
+    }
+  }
+
+  // one octave of directional stripes: v in [-1, 1] varies ACROSS (ax, az), dv = its derivative along that vector
+  const gul = { v: 0, dv: 0 };
+  function stripes(x, z, wl, ax, az, salt) {
+    const px = x / wl, pz = z / wl, ix = Math.floor(px), iz = Math.floor(pz);
+    let c = 0, s = 0, wsum = 0;
+    for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) {
+      const cx = ix + i, cz = iz + j;
+      const ux = px - cx - 0.25 - 0.5 * hash2(cx, cz, salt), uz = pz - cz - 0.25 - 0.5 * hash2(cx, cz, salt + 1);
+      const r2 = (ux * ux + uz * uz) / 1.5625;             // support radius 1.25 cells: nothing outside the 3x3
+      if (r2 >= 1) continue;
+      const w = (1 - r2) * (1 - r2) * (1 - r2), ph = (ux * ax + uz * az) * Math.PI * 2;
+      c += Math.cos(ph) * w; s += Math.sin(ph) * w; wsum += w;
+    }
+    const len = Math.max(Math.sqrt(c * c + s * s), 0.4 * wsum) || 1;
+    gul.v = c / len; gul.dv = (-s / len) * (Math.PI * 2 / wl);
+  }
+
+  /** `cell` = vertex spacing of the mesh asking (0 = full detail): features it cannot resolve are left out */
+  function erosion(x, z, h, cell) {
+    if (cell > 16) return h;
+    const gx = gGx.at(x, z), gz = gGz.at(x, z), slope = Math.sqrt(gx * gx + gz * gz);
+    const mask = smoothstep(0.1, 0.55, slope);
+    if (mask <= 0) return h;
+    const ax = -gz / slope, az = gx / slope;                 // unit vector across the slope
+    const wx = x + N1(x / 37 + 11, z / 37) * 9, wz = z + N1(x / 37, z / 37 + 23) * 9;     // meandering channels
+    const vary = clamp(0.75 + 0.9 * N3(x / 130 - 4, z / 130 + 6), 0.25, 1.25);            // not evenly combed
+    stripes(wx, wz, ER.wl, ax, az, sd + 101);
+    const v1 = gul.v, dv1 = gul.dv;
+    let cut = ER.depth * (0.5 - 0.5 * v1) * vary;
+    if (cell <= 7) {
+      // steer the small gullies by the slope *including* the big ones
+      const k = ER.depth * 0.5 * dv1 * 0.9;
+      const sx = gx + k * ax, sz = gz + k * az, l = Math.sqrt(sx * sx + sz * sz) || 1;
+      stripes(wx, wz, ER.fineWl, -sz / l, sx / l, sd + 211);
+      cut += ER.fine * (0.5 - 0.5 * gul.v) * (1.5 - vary * 0.7);
+    }
+    h -= cut * mask;
+    const ledge = cell <= 8 ? ER.ledge * mask * (1 - smoothstep(0.6, 1.3, slope)) * smoothstep(-0.05, 0.35, N2(x / 55 - 9, z / 55 + 4)) : 0;
+    if (ledge > 0) {
+      const t = (h + N2(x / 48 + 3, z / 48 - 8) * 6) / ER.band, f = t - Math.floor(t);
+      h += (f * f * f - f) * ER.band * ledge;                 // flat bench, then a steep riser (always <= 0)
+    }
+    return h;
+  }
+
+  function floorY(x, z, cell = 0) {
     natural(x, z, tmp);
-    let h = tmp.h;
-    return smin(h, gCeil.at(x, z), 3.5);
+    const h = smin(tmp.h, gCeil.at(x, z), 3.5);
+    return ER ? erosion(x, z, h, cell) : h;
   }
 
   function normalAt(x, z, out) {

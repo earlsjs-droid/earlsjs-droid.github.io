@@ -317,7 +317,7 @@ export function createSeabed(ctx, shared) {
     if (job.phase === 0) {
       for (; job.row <= n + 1; job.row++) {
         const z = c.z0 + job.row * cell, o = (job.row + 1) * w3;
-        for (let i = -1; i <= n + 1; i++) job.H[o + i + 1] = terrain.floorY(c.x0 + i * cell, z);
+        for (let i = -1; i <= n + 1; i++) job.H[o + i + 1] = terrain.floorY(c.x0 + i * cell, z, cell);
         if (performance.now() > deadline) { job.row++; return false; }
       }
       job.phase = 1; job.row = 0;
