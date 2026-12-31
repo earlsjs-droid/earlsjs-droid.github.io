@@ -9,6 +9,8 @@
 // Design rules: HUD is dark-glass without backdrop-filter (cheap on phones); menus may blur.  updateHUD() is called every
 // frame, so it only touches the DOM when a displayed value actually changes (cached refs, text-node writes, transforms).
 
+import { soClose, fmtGap, ordinal, MEDAL_NAME } from './so_close.js';
+
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
 const ICONS = {
@@ -106,6 +108,28 @@ function fmtTime(t) {
   return m + ':' + (s < 10 ? '0' : '') + s + '.' + (c < 10 ? '0' : '') + c;
 }
 /** Same but without the fixed-width clamp, for static text (menus/results). */
+// medal ladder on the results screen: slow (left) to fast (right), medal ticks, your previous best, and this run
+function ladderHTML(L) {
+  const pct = (x) => (Math.round(x * 1000) / 10) + '%';
+  const short = (t) => { const m = Math.floor(t / 60), s = t - m * 60; return m + ':' + (s < 10 ? '0' : '') + (Math.abs(s - Math.round(s)) < 1e-6 ? Math.round(s) : s.toFixed(1)); };
+  let h = '<span class="res-ladder' + (L.you.off < 0 ? ' is-off' : '') + '" aria-hidden="true"><span class="lad-rail"><i class="lad-gold" style="left:' + pct(L.marks[2].x) + '"></i>' +
+    '<i class="lad-fill" style="width:' + pct(L.you.x) + '"></i></span>';
+  // the PB label shares the row under the rail with the medal times: a medal time right under it gives way
+  for (const m of L.marks) h += '<i class="lad-tick k-' + m.key + '" style="left:' + pct(m.x) + '">' + (L.pb && Math.abs(L.pb.x - m.x) < 0.12 ? '' : '<span>' + short(m.t) + '</span>') + '</i>';
+  if (L.pb) h += '<i class="lad-pb" style="left:' + pct(L.pb.x) + '"><span>PB</span></i>';
+  return h + '<i class="lad-you" style="left:' + pct(L.you.x) + '"></i></span>';
+}
+
+function closeSpeech(sc) {
+  const sec = (g) => g.toFixed(2) + ' seconds';
+  let t = '';
+  if (sc.place && sc.place.kind === 'behind') t += '. ' + sec(sc.place.gap) + ' from ' + (sc.place.target === 1 ? 'the win' : ordinal(sc.place.target));
+  if (sc.place && sc.place.kind === 'won') t += '. Won by ' + sec(sc.place.gap);
+  if (sc.medal && sc.medal.next) t += '. ' + sec(sc.medal.gap) + ' from ' + MEDAL_NAME[sc.medal.next];
+  if (sc.best && sc.best.kind === 'off') t += '. ' + sec(sc.best.gap) + ' off your best';
+  return t;
+}
+
 function fmtTimeLong(t) {
   if (!(t >= 0) || !Number.isFinite(t)) return '--:--.--';
   const cs = Math.floor(t * 100);
@@ -325,7 +349,7 @@ export function createUI({ root, tracks = [], storage, handlers = {} }) {
       '<div class="dw-res-hero" data-ref="resHero"></div>' +
       '<div class="dw-res-list dw-glass" data-ref="resList"></div>' +
       '<div class="dw-res-actions">' +
-        '<button type="button" class="dw-btn dw-btn--primary" data-act="again"><span class="dw-btn-in"><span class="dw-btn-ico">' + ICONS.restart + '</span><span class="dw-btn-main"><span class="dw-btn-label">RACE AGAIN</span></span></span></button>' +
+        '<button type="button" class="dw-btn dw-btn--primary" data-act="again"><span class="dw-btn-in"><span class="dw-btn-ico">' + ICONS.restart + '</span><span class="dw-btn-main"><span class="dw-btn-label">RACE AGAIN</span><span class="dw-btn-sub" data-ref="againSub"></span></span></span></button>' +
         '<button type="button" class="dw-btn dw-btn--ghost" data-act="next"><span class="dw-btn-in"><span class="dw-btn-ico">' + ICONS.next + '</span><span class="dw-btn-main"><span class="dw-btn-label">NEXT CIRCUIT</span><span class="dw-btn-sub" data-ref="nextSub"></span></span></span></button>' +
         '<button type="button" class="dw-btn dw-btn--ghost" data-act="menu"><span class="dw-btn-in"><span class="dw-btn-ico">' + ICONS.menu + '</span><span class="dw-btn-label">MENU</span></span></button>' +
       '</div>' +
@@ -1070,6 +1094,19 @@ export function createUI({ root, tracks = [], storage, handlers = {} }) {
     const noMedalNote = r.medalEligible === false ? ((r.laps | 0) !== 3 ? 'Medals are awarded on 3-lap races' : 'Medals are not awarded for this run')
       : (lt && lt.bronze ? 'Bronze: ' + fmtTimeLong(lt.bronze) + ' or faster' : 'Keep racing');
     const kind = pos === 1 ? 'VICTORY' : pos > 0 && pos <= 3 ? 'PODIUM FINISH' : 'RACE COMPLETE';
+    // "so close": how near this run came to the next place / medal / personal best (see so_close.js)
+    const sc = soClose({ rows: r.rows || [], playerTime: r.playerTime, lapTimes: lt, prevBest: r.prevBest, medalEligible: !!r.medalEligible });
+    let closeLine = '';
+    if (sc.place && sc.place.kind === 'behind') closeLine = '<div class="res-close"><b>' + fmtGap(sc.place.gap) + '</b> from ' + (sc.place.target === 1 ? 'the win' : esc(ordinal(sc.place.target))) + '</div>';
+    else if (sc.place && sc.place.kind === 'won') closeLine = '<div class="res-close is-won">Won by <b>' + fmtGap(sc.place.gap) + '</b></div>';
+    let medalNote = esc(noMedalNote);
+    if (sc.medal && sc.medal.next) medalNote = '<b class="t-' + sc.medal.next + '">' + fmtGap(sc.medal.gap) + '</b> from ' + MEDAL_NAME[sc.medal.next];
+    else if (sc.medal && sc.medal.have === 'gold') medalNote = 'Under Gold by <b class="t-gold">' + fmtGap(sc.medal.under) + '</b>';
+    else if (medal) medalNote = lt && lt[medal] ? 'Target ' + fmtTimeLong(lt[medal]) : '';
+    const bestStat = sc.best
+      ? '<div class="res-stat res-vs is-' + sc.best.kind + '"><span class="lbl">VS BEST</span><span class="val">' + (sc.best.kind === 'new' ? '\u2212' : sc.best.kind === 'off' ? '+' : '\u00b1') + fmtGap(sc.best.gap).replace(' s', '') + '</span></div>'
+      : '';
+    const ladder = sc.ladder ? ladderHTML(sc.ladder) : '';
     const dn = settings.difficulty.toUpperCase();
     refs.resHero.dataset.pos = pos >= 1 && pos <= 3 ? String(pos) : 'x';
     refs.resHero.setAttribute('style', trackStyle(td));
@@ -1077,16 +1114,18 @@ export function createUI({ root, tracks = [], storage, handlers = {} }) {
       '<div class="res-kind">' + esc(kind) + '</div>' +
       '<div class="res-ord"><span class="res-ord-n">' + o.n + '</span><span class="res-ord-suf"><sup>' + o.suf + '</sup><span class="res-ord-of">/' + (r.rows ? r.rows.length : 6) + '</span></span></div>' +
       '<div class="res-track">' + esc(td.name || '') + ' <i>·</i> ' + esc(dn) + '</div>' +
-      (r.newBest ? '<div class="res-newbest" role="status"><span>NEW BEST</span></div>' : '') +
+      (closeLine || r.newBest ? '<div class="res-tags">' + closeLine + (r.newBest ? '<div class="res-newbest" role="status"><span>NEW BEST</span></div>' : '') + '</div>' : '') +
       '<div class="res-stats">' +
         '<div class="res-stat"><span class="lbl">TOTAL TIME</span><span class="val">' + (r.playerTime > 0 ? fmtTimeLong(r.playerTime) : 'DNF') + '</span></div>' +
         '<div class="res-stat"><span class="lbl">BEST LAP</span><span class="val">' + (r.bestLap > 0 ? fmtTimeLong(r.bestLap) : '--:--.--') + '</span></div>' +
+        bestStat +
       '</div>' +
-      '<div class="res-medal' + (medal ? ' has-medal m-' + medal : '') + '">' +
+      '<div class="res-medal' + (medal ? ' has-medal m-' + medal : '') + (ladder ? ' has-ladder' : '') + '">' +
         (medal
-          ? '<span class="res-medal-ico">' + ICONS.medal(medal) + '</span><span class="res-medal-txt"><b>' + medalName.toUpperCase() + ' MEDAL</b><small>' + (lt && lt[medal] ? 'Target ' + fmtTimeLong(lt[medal]) : '') + '</small></span>'
-          : '<span class="res-medal-ico"><span class="dw-medal-none"></span></span><span class="res-medal-txt"><b>NO MEDAL</b><small>' + esc(noMedalNote) + '</small></span>') +
+          ? '<span class="res-medal-ico">' + ICONS.medal(medal) + '</span><span class="res-medal-txt"><b>' + medalName.toUpperCase() + ' MEDAL</b><small>' + medalNote + '</small>' + ladder + '</span>'
+          : '<span class="res-medal-ico"><span class="dw-medal-none"></span></span><span class="res-medal-txt"><b>NO MEDAL</b><small>' + medalNote + '</small>' + ladder + '</span>') +
       '</div>';
+    if (refs.againSub) refs.againSub.textContent = sc.hook;
 
     const rows = r.rows || [];
     let list = '<div class="res-head"><span class="c-pos">POS</span><span class="c-name">DRIVER</span><span class="c-time">TIME</span><span class="c-lap">BEST LAP</span></div>';
@@ -1104,7 +1143,7 @@ export function createUI({ root, tracks = [], storage, handlers = {} }) {
     refreshRecords();
     clearCenter();
     open('results');
-    announce('result', 'Race finished. You placed ' + o.n + o.suf.toLowerCase() + ' of ' + (rows.length || 6) + (r.playerTime > 0 ? ', total time ' + (r.playerTime >= 60 ? Math.floor(r.playerTime / 60) + ' minutes ' : '') + (r.playerTime % 60).toFixed(1) + ' seconds' : '') + (medal ? '. ' + medalName + ' medal' : '') + (r.newBest ? '. New best time' : ''), 500);
+    announce('result', 'Race finished. You placed ' + o.n + o.suf.toLowerCase() + ' of ' + (rows.length || 6) + (r.playerTime > 0 ? ', total time ' + (r.playerTime >= 60 ? Math.floor(r.playerTime / 60) + ' minutes ' : '') + (r.playerTime % 60).toFixed(1) + ' seconds' : '') + (medal ? '. ' + medalName + ' medal' : '') + (r.newBest ? '. New best time' : '') + closeSpeech(sc), 500);
   }
 
   function hideAll() {

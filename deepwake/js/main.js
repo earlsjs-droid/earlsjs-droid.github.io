@@ -262,10 +262,11 @@ function showResults() {
   const pos = p.finishOrder || p.position || 1;
   const time = p.finished ? p.finishTime : null;
   const eligible = race.laps === 3 && !G.usedBot && time > 0;
+  const prev = eligible ? storage.getBest(def.id) : null;          // read BEFORE submit: the results screen compares against it
   const sub = eligible ? storage.submit(def.id, { time, lap: p.bestLap }) : { newBest: false, newLap: false };
   const medal = eligible ? storage.medal(def.id, time, def) : null;
   ui.showHUD(false);
-  ui.showResults({ trackDef: def, rows, playerPosition: pos, playerTime: time, bestLap: p.bestLap, newBest: !!sub.newBest, medal, laps: race.laps, medalEligible: !!eligible });
+  ui.showResults({ trackDef: def, rows, playerPosition: pos, playerTime: time, bestLap: p.bestLap, newBest: !!sub.newBest, medal, laps: race.laps, medalEligible: !!eligible, prevBest: prev && prev.time > 0 ? prev.time : null });
   G.lastResult = { position: pos, time, bestLap: p.bestLap, newBest: !!sub.newBest, medal, rows };
   setState('results');
   engine.directorStart('results');
