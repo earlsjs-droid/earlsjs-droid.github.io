@@ -68,6 +68,11 @@ const flow = {
   onGo() { onGo(); },
   onPlayerFinish(e) { onPlayerFinish(e); },
   onRaceRestart() { /* demo loops and our own restarts are handled where they are triggered */ },
+  cashHint() {                                    // "boost to cash in flow": the first three races that build a chain
+    if ((S.flowTips | 0) >= 3) return false;
+    Object.assign(S, storage.setSettings({ flowTips: (S.flowTips | 0) + 1 }));
+    return true;
+  },
 };
 
 const handlers = {
@@ -333,7 +338,7 @@ function quitToTitle() {
 const NEUTRAL = { x: 0, y: 0, boost: false, brake: false };
 const hudData = {
   speed: 0, boost: 0, boosting: false, lap: 1, laps: 3, position: 1, racers: 6, time: 0, lapTime: 0, bestLap: null,
-  gapAhead: null, gapBehind: null, minimap: null, wrongWay: false,
+  gapAhead: null, gapBehind: null, minimap: null, wrongWay: false, flow: 0, flowBank: 0, flowBurn: 0,
 };
 
 function updateHUD(dt, world) {
@@ -344,6 +349,7 @@ function updateHUD(dt, world) {
   h.lap = Math.min(race.laps, (p.lap | 0) + 1); h.laps = race.laps; h.position = p.finished ? (p.finishOrder || p.position) : p.position; h.racers = race.racers.length;
   h.time = p.finished ? p.finishTime : race.time; h.lapTime = pp.lapTime; h.bestLap = p.bestLap;
   h.gapAhead = pp.gapAhead; h.gapBehind = pp.gapBehind;
+  h.flow = p.flow; h.flowBank = p.flowBank; h.flowBurn = p.flowBurn;
   h.minimap = (G.hudFrame++ & 1) === 0 ? world.minimapData() : null;
   ui.updateHUD(h);
   if (input.setBoostLevel) input.setBoostLevel(G.hudBoost / 100);
@@ -356,7 +362,7 @@ function driveAudio(dt, world) {
   if (G.intensityT <= 0) {
     G.intensityT = 0.25;
     const finalLap = (p.lap | 0) >= world.race.laps - 1;
-    safeAudio(() => audio.setIntensity(clamp(0.35 + 0.4 * (p.speed / 120) + (p.boosting ? 0.15 : 0) + (finalLap ? 0.1 : 0), 0, 1)));
+    safeAudio(() => audio.setIntensity(clamp(0.35 + 0.4 * (p.speed / 120) + (p.boosting ? 0.15 : 0) + (finalLap ? 0.1 : 0) + (p.flow >= 4 ? 0.08 : 0), 0, 1)));
   }
 }
 

@@ -656,6 +656,17 @@ kbd {
 @keyframes dw-boostflow { from { background-position: 0 0; } to { background-position: -200% 0; } }
 .hud-boost.is-low:not(.is-boosting) .hud-bar-fill { background: linear-gradient(90deg, #ff5d8f, #ffb02e); animation: dw-lowpulse 1.3s ease-in-out infinite; }
 .hud-boost.is-low:not(.is-boosting) .hud-bar { border-color: rgba(255, 120, 140, .6); }
+/* flow: banked energy (at risk) is a striped gold ghost after the fill; cashed-in energy burns as solid gold */
+.hud-bar-flow { position: absolute; inset: 0; transform-origin: 0 50%; transform: scaleX(0); will-change: transform; opacity: 0; transition: opacity .15s; }
+.hud-boost.has-bank .hud-bar-flow { opacity: 1; background: repeating-linear-gradient(90deg, rgba(255, 207, 74, .95) 0 .5rem, rgba(255, 207, 74, .35) .5rem 1rem); animation: dw-bankpulse .9s ease-in-out infinite; }
+.hud-boost.has-burn .hud-bar-flow { opacity: 1; background: linear-gradient(180deg, #fff2b0 0%, #ffc21a 45%, #e8860a 100%); box-shadow: inset .25rem 0 0 rgba(40, 20, 0, .85); }
+@keyframes dw-bankpulse { 0%, 100% { filter: brightness(.85); } 50% { filter: brightness(1.35); } }
+.hud-flow { position: absolute; left: 0; right: 0; bottom: calc(100% + .6rem); display: flex; justify-content: center; opacity: 0; transform-origin: 50% 100%; transition: opacity .25s; pointer-events: none; }
+.hud-flow.is-on { opacity: 1; }
+.hud-flow-in { display: flex; align-items: baseline; gap: .5rem; padding: .35rem 1rem .3rem; border-radius: .4rem; transform: skewX(var(--skew)); background: linear-gradient(100deg, rgba(60, 40, 0, .78), rgba(40, 26, 0, .6)); border: 1px solid rgba(255, 207, 74, .55); box-shadow: 0 0 1.2rem rgba(255, 190, 60, .35); }
+.hud-flow-lbl { display: inline-block; font: 800 max(11px, 1.15rem)/1 var(--f-display); letter-spacing: .22em; color: #ffe8a8; transform: skewX(var(--unskew)); }
+.hud-flow b { display: inline-block; font: italic 900 2.2rem/1 var(--f-display); letter-spacing: .02em; color: var(--gold); text-shadow: 0 0 1rem rgba(255, 200, 60, .7); transform: skewX(var(--unskew)); }
+.hud-flow.is-hot .hud-flow-in { border-color: #fff2b0; box-shadow: 0 0 2rem rgba(255, 200, 60, .75); }
 @keyframes dw-lowpulse { 0%, 100% { opacity: .65; } 50% { opacity: 1; } }
 .dw-hud.is-boosting .hud-speed-dg { text-shadow: 0 0 2.4rem rgba(255, 170, 50, .95), 0 0 .5rem rgba(255, 255, 255, .6), 0 .25rem 0 rgba(0, 10, 25, .6); }
 .dw-hud.is-boosting .hud-unit { color: var(--amber); text-shadow: 0 0 1rem rgba(255, 170, 40, .9); }
@@ -714,6 +725,11 @@ html[data-screen] .dw-tc { opacity: 0 !important; visibility: hidden !important;
   -webkit-mask: radial-gradient(circle, transparent calc(50% - .55rem), #000 calc(50% - .5rem), #000 calc(50% - .05rem), transparent 50%);
   mask: radial-gradient(circle, transparent calc(50% - .55rem), #000 calc(50% - .5rem), #000 calc(50% - .05rem), transparent 50%);
   filter: drop-shadow(0 0 .5rem rgba(56, 242, 255, .8));
+}
+/* flow: the banked / burning energy continues the ring in pale gold */
+#dw-touch.has-bank .dw-tc-boost::before, #dw-touch.has-burn .dw-tc-boost::before {
+  background: conic-gradient(from 0deg, #38f2ff calc(var(--dw-boost, 1) * 360deg), #fff3b0 0 calc((var(--dw-boost, 1) + var(--dw-flow, 0)) * 360deg), rgba(255, 255, 255, .16) 0);
+  filter: drop-shadow(0 0 .5rem rgba(255, 220, 120, .85));
 }
 .dw-tc-bolt { display: block; width: 36%; height: 36%; } .dw-tc-bolt svg { width: 100%; height: 100%; fill: currentColor; }
 .dw-tc-boost .dw-tc-label { font-size: calc(var(--bsz) * .14); }
@@ -884,6 +900,7 @@ html[data-rm="1"] .dw-tc-boost,
 html[data-rm="1"] .dw-tc-hint,
 html[data-rm="1"] .hud-boost.is-boosting .hud-bar-fill,
 html[data-rm="1"] .hud-boost.is-low .hud-bar-fill,
+html[data-rm="1"] .hud-boost.has-bank .hud-bar-flow,
 html[data-rm="1"] .hud-wrong,
 html[data-rm="1"] .lad-fill,
 html[data-rm="1"] .lad-you::before,

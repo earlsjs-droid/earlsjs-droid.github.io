@@ -21,6 +21,7 @@ function defaultSettings() {
     lastTrack: 0,                     // UI convenience: last selected circuit index
     camMode: 'chase',                 // camera.js: 'chase' | 'near' | 'cockpit'
     hints: 0,                         // number of races that already showed the first-time control hint
+    flowTips: 0,                      // number of races that already showed the "boost to cash in flow" hint
   };
 }
 
@@ -40,6 +41,7 @@ function sanitizeSettings(src, base) {
   if (isNum(src.lastTrack)) s.lastTrack = clamp(Math.floor(src.lastTrack), 0, 99);
   if (CAM_MODES.includes(src.camMode)) s.camMode = src.camMode;
   if (isNum(src.hints)) s.hints = clamp(Math.floor(src.hints), 0, 99);
+  if (isNum(src.flowTips)) s.flowTips = clamp(Math.floor(src.flowTips), 0, 99);
   return s;
 }
 

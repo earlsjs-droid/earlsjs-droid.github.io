@@ -44,6 +44,8 @@ const TIPS_COMMON = [
   'Fly through boost rings for an instant surge of speed.',
   'Pearls fill your boost meter. Weave through the arcs to collect them.',
   'Tuck in behind a rival to draft, then slingshot past.',
+  'Skim past an obstacle without touching it for a NEAR MISS. Passing a rival close does it too.',
+  'Rings and near misses build FLOW. Boost to cash it in, but a hit or a missed ring loses it all.',
   'Scraping the corridor wall bleeds speed. Hold a clean line.',
   'Boost drains fast. Save it for the long straights.',
   'Obstacles stall your craft. Look ahead and pick a lane early.',
@@ -299,6 +301,7 @@ export function createUI({ root, tracks = [], storage, handlers = {} }) {
           '<button type="button" class="dw-switch" role="switch" aria-labelledby="dw-l-f" data-set="showFps"><i></i><span class="dw-switch-txt"></span></button></div>' +
         '<div class="dw-help"><div class="dw-sect"><span>HOW TO PLAY</span></div>' +
           '<p>Race 3 laps against five rivals. Fly through boost rings for a speed surge and collect pearls to fill your boost meter. Walls and obstacles slow you down, so hold a clean line.</p>' +
+          '<p>Rings and near misses (skimming an obstacle or a rival without touching it) build a FLOW bonus. Boost to cash it in. A hit or a missed ring loses it.</p>' +
           LEGEND_HTML +
         '</div>' +
       '</div>' +
@@ -366,8 +369,9 @@ export function createUI({ root, tracks = [], storage, handlers = {} }) {
         '<span class="gap gap--b is-off" data-ref="gapB"><span class="gap-ico">' + ICONS.down + '</span><span class="gap-v" data-ref="gapBv"></span></span></div></div>' +
     '<div class="hud-corner"><button type="button" class="hud-pause" tabindex="-1" aria-label="Pause">' + ICONS.pause + '</button>' +
       '<div class="hud-map" aria-hidden="true"><canvas data-ref="mapCv"></canvas></div></div>' +
-    '<div class="hud-dock"><div class="hud-speed"><span class="hud-speed-dg" data-ref="speedDg"></span><span class="hud-unit">KM/H</span></div>' +
-      '<div class="hud-boost" data-ref="boostBox"><span class="lbl">BOOST</span><div class="hud-bar" role="progressbar" aria-label="Boost" aria-valuemin="0" aria-valuemax="100"><i class="hud-bar-fill" data-ref="boostFill"></i><i class="hud-bar-seg"></i></div></div></div>' +
+    '<div class="hud-dock"><span class="hud-flow" data-ref="flowChip" aria-hidden="true"><span class="hud-flow-in"><span class="hud-flow-lbl">FLOW</span><b data-ref="flowN">\u00d70</b></span></span>' +
+      '<div class="hud-speed"><span class="hud-speed-dg" data-ref="speedDg"></span><span class="hud-unit">KM/H</span></div>' +
+      '<div class="hud-boost" data-ref="boostBox"><span class="lbl">BOOST</span><div class="hud-bar" role="progressbar" aria-label="Boost" aria-valuemin="0" aria-valuemax="100"><i class="hud-bar-fill" data-ref="boostFill"></i><i class="hud-bar-flow" data-ref="flowFill"></i><i class="hud-bar-seg"></i></div></div></div>' +
     '<div class="hud-wrong" data-ref="wrong" aria-hidden="true">WRONG WAY</div>';
   hudRoot.setAttribute('aria-label', 'Race HUD');
 
@@ -400,7 +404,7 @@ export function createUI({ root, tracks = [], storage, handlers = {} }) {
   refs.lapDg.appendChild(D.lap.el);
   refs.bestDg.appendChild(D.best.el);
   const hud = {
-    lastSpeed: -1, lastTime: -1, lastLap: -1, lastBest: -2, lastBoost: -1, boosting: null, low: null,
+    lastSpeed: -1, lastTime: -1, lastLap: -1, lastBest: -2, lastBoost: -1, boosting: null, low: null, flowQ: -1, flowMode: -1, flowN: -1,
     pos: -1, racers: -1, lap: -1, laps: -1, gapA: -2, gapB: -2, wrong: null,
     posNode: document.createTextNode('1'), sufNode: document.createTextNode('ST'), ofNode: document.createTextNode('/6'),
     lapNode: document.createTextNode('1'), lapsNode: document.createTextNode('/3'),
@@ -513,6 +517,29 @@ export function createUI({ root, tracks = [], storage, handlers = {} }) {
       if (low !== hud.low) { hud.low = low; refs.boostBox.classList.toggle('is-low', low); }
       refs.boostFill.parentNode.setAttribute('aria-valuenow', String(Math.round(boost)));
       if (touchRootEl) touchRootEl.style.setProperty('--dw-boost', (boost / 100).toFixed(3));
+    }
+    // flow: the chain count chip, and its energy drawn after the meter's fill (striped while banked and at risk, solid once
+    // cashed in and burning). The touch BOOST button's ring shows the same thing.
+    const chain = h.flow | 0, bank = Math.max(0, Number(h.flowBank) || 0), burn = Math.max(0, Number(h.flowBurn) || 0);
+    const mode = burn > 0.05 ? 2 : bank > 0.05 ? 1 : 0, extra = Math.min(mode === 2 ? burn : bank, 100 - boost);
+    const fq = Math.round(extra * 2) * 1000 + bq;
+    if (mode !== hud.flowMode) {
+      hud.flowMode = mode;
+      refs.boostBox.classList.toggle('has-bank', mode === 1); refs.boostBox.classList.toggle('has-burn', mode === 2);
+      if (touchRootEl) { touchRootEl.classList.toggle('has-bank', mode === 1); touchRootEl.classList.toggle('has-burn', mode === 2); }
+    }
+    if (fq !== hud.flowQ) {
+      hud.flowQ = fq;
+      refs.flowFill.style.transform = 'translateX(' + boost.toFixed(1) + '%) scaleX(' + (Math.max(0, extra) / 100).toFixed(3) + ')';
+      if (touchRootEl) touchRootEl.style.setProperty('--dw-flow', (Math.max(0, extra) / 100).toFixed(3));
+    }
+    if (chain !== hud.flowN) {
+      const up = chain > hud.flowN && hud.flowN >= 0;
+      hud.flowN = chain;
+      if (chain > 0) refs.flowN.textContent = '\u00d7' + chain;     // at 0 the chip fades out still showing its last count
+      refs.flowChip.classList.toggle('is-on', chain > 0);
+      refs.flowChip.classList.toggle('is-hot', chain >= 8);
+      if (up && chain > 0) pop(refs.flowChip, 1.3, 320);
     }
     const boosting = !!h.boosting;
     if (boosting !== hud.boosting) {
@@ -1002,6 +1029,7 @@ export function createUI({ root, tracks = [], storage, handlers = {} }) {
       sizeMap();
       requestAnimationFrame(sizeMap);
       // force first-frame redraws of everything
+      hud.flowQ = hud.flowMode = hud.flowN = -1;
       hud.lastSpeed = hud.lastTime = hud.lastLap = hud.lastBoost = -1; hud.lastBest = -2; hud.pos = -1; hud.lap = -1; hud.gapA = hud.gapB = -2; hud.boosting = null; hud.low = null; hud.wrong = null;
       map.dirty = true;
     } else {

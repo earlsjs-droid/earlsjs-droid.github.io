@@ -249,6 +249,31 @@ const DEFS = {
     tone(g, { t, f, f1: f * (1.35 + r() * 0.5), glide: 0.05, d: 0.085, v: 0.2, a: 0.004 });
     if (r() < 0.4) { const f2 = f * (1.1 + r() * 0.3); tone(g, { t: t + 0.05 + r() * 0.06, f: f2, f1: f2 * 1.4, glide: 0.04, d: 0.06, v: 0.11, a: 0.003 }); }
   } },
+  // ---- flow (near misses build a chain; boosting cashes it in; a hit or a missed ring loses it) ----
+  nearMiss: { prio: 3, gap: 0.08, trim: 1.6, wet: 0.3, build(g, t, P, o, K) {
+    // a tight air-rip past the obstacle, then a bright chime one step higher for every link in the chain
+    const deg = Math.min(14, Math.max(0, Math.floor(hasFinite(o.streak) ? o.streak : 0)));
+    const f = mtof(K.R + 12 + pentDegree(K, deg)) * P;
+    noise(g, { t, f: 700, f1: 5200, q: 1.3, shape: 'bell', skew: 0.2, d: 0.22, v: 0.42 });
+    noise(g, { t: t + 0.03, f: 4200, f1: 900, q: 0.9, shape: 'bell', skew: 0.3, d: 0.2, v: 0.12, color: 'pink' });
+    glass(g, { t: t + 0.06, f, d: 0.32, v: 0.16 });
+    tone(g, { t: t + 0.06, type: 'triangle', f: f * 0.5, d: 0.14, v: 0.08, lp: 3000 });
+  } },
+  flowCash: { prio: 4, gap: 0.2, trim: 0.9, wet: 0.45, duck: [0.3, 0.35, 0.5], build(g, t, P, o, K) {
+    // a rising arpeggio through the key (longer chains climb higher), over a deep thump
+    const n = 3 + Math.min(3, Math.floor((hasFinite(o.chain) ? o.chain : 3) / 4));
+    for (let i = 0; i < n; i++) glass(g, { t: t + i * 0.045, f: mtof(K.R + pentDegree(K, i * 2)) * P, d: 0.45 - i * 0.04, v: 0.16 + i * 0.015 });
+    tone(g, { t, type: 'sawtooth', f: mtof(K.R - 12) * P, f1: mtof(K.R + 7) * P, glide: 0.3, d: 0.38, v: 0.09, lp: 1200, lp1: 5200 });
+    tone(g, { t, f: 90, f1: 40, glide: 0.2, d: 0.34, v: 0.6 });
+    noise(g, { t, f: 400, f1: 6000, q: 0.9, shape: 'bell', skew: 0.6, d: 0.45, v: 0.16 });
+  } },
+  flowLost: { prio: 3, gap: 0.25, trim: 1.3, wet: 0.3, build(g, t, P, o, K) {
+    // the chain's chime falling away, muffled
+    const f = mtof(K.R + 12) * P;
+    tone(g, { t, type: 'triangle', f, f1: f * 0.5, glide: 0.32, d: 0.36, v: 0.2, lp: 2600, lp1: 700 });
+    tone(g, { t: t + 0.09, type: 'triangle', f: f * 0.75, f1: f * 0.375, glide: 0.3, d: 0.34, v: 0.15, lp: 2000, lp1: 500 });
+    noise(g, { t, f: 2400, f1: 300, q: 0.8, shape: 'bell', skew: 0.2, d: 0.35, v: 0.12 });
+  } },
   whoosh: { prio: 2, gap: 0.05, trim: 2.5, wet: 0.2, build(g, t, P) {
     noise(g, { t, f: 350, f1: 2200, q: 0.7, shape: 'bell', skew: 0.45, d: 0.55, v: 0.38 });
     noise(g, { t, f: 2200, f1: 500, q: 0.7, shape: 'bell', skew: 0.55, d: 0.55, v: 0.12, color: 'pink' });

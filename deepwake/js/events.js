@@ -12,7 +12,7 @@ import { clamp } from './config.js';
 export function createEvents(h) {
   const _p = new THREE.Vector3(), _d = new THREE.Vector3(), _q = new THREE.Vector3();
   const fr = new TrackFrame();
-  let lastScrapeSfx = -9, lastPosFlash = -9, lastRingFlashStreak = 0, lastHitFlash = -9;
+  let lastScrapeSfx = -9, lastPosFlash = -9, lastRingFlashStreak = 0, lastHitFlash = -9, cashHint = false;
   const noop = () => {};
   let lastW = null, epoch = 0;     // epoch: bumped on every restart so delayed messages of the old run never show
 
@@ -36,6 +36,7 @@ export function createEvents(h) {
         break;
       }
       case 'go': {
+        cashHint = false;
         guides.setCountdownLights(0);
         if (!demo) {
           ui.showCountdown(0); audio.sfx('countGo');
@@ -48,7 +49,7 @@ export function createEvents(h) {
       case 'restart': {
         epoch++;
         w.resetVisuals();
-        lastRingFlashStreak = 0;
+        lastRingFlashStreak = 0; cashHint = false;
         h.flow.onRaceRestart();
         break;
       }
@@ -58,7 +59,9 @@ export function createEvents(h) {
         guides.ringPassed(e.ringId, false);
         if (mine) {
           const ring = e.ring;
-          audio.sfx('ring', { streak: Math.max(0, (e.streak | 0) - 1), pan: 0 });
+          // with flow on, the chime climbs with the whole chain (rings + near misses) and the HUD chip shows the count
+          const chain = e.flow | 0;
+          audio.sfx('ring', { streak: Math.max(0, (chain > 0 ? chain : e.streak | 0) - 1), pan: 0 });
           if (ring) {
             track.worldPos(ring.s, ring.u, ring.v, _p);
             track.frameAt(ring.s, fr);
@@ -66,12 +69,13 @@ export function createEvents(h) {
           }
           if (post) post.flash(P.accent || '#ffd166', 0.14, 0.22);
           const st = e.streak | 0;
-          if (st === 3 || st === 5 || st === 8 || (st > 8 && st % 4 === 0)) ui.flash('RING x' + st, st >= 8 ? 'gold' : 'good', 'ring');
+          if (chain > 0) maybeCashHint(chain);
+          else if (st === 3 || st === 5 || st === 8 || (st > 8 && st % 4 === 0)) ui.flash('RING x' + st, st >= 8 ? 'gold' : 'good', 'ring');
         }
         break;
       }
       case 'ringMiss': {
-        if (mine && (e.hadStreak | 0) >= 3) ui.flash('STREAK LOST', 'info', 'ring');
+        if (mine && (e.hadStreak | 0) >= 3 && !(e.hadFlow > 0)) ui.flash('STREAK LOST', 'info', 'ring');   // a lost flow says so itself
         break;
       }
       case 'pearl': {
@@ -81,6 +85,39 @@ export function createEvents(h) {
           const pe = e.pearl;
           if (pe) { track.worldPos(pe.s, pe.u, pe.v, _p); fx.emit('pearl', _p, { color: '#c4f6ff', intensity: 0.9 }); }
         }
+        break;
+      }
+      case 'nearMiss':
+      case 'closePass': {
+        if (!mine) break;
+        const near = e.type === 'nearMiss', chain = e.chain | 0;
+        const tu = near ? (e.obstacle ? e.obstacle.u : racer.u) : (e.other ? e.other.u : racer.u);
+        audio.sfx('nearMiss', { streak: chain - 1, pan: clamp((tu - racer.u) / 4, -1, 1) });
+        ui.flash(near ? 'NEAR MISS' : 'CLOSE PASS', 'good', 'flow');
+        if (post) post.flash('#9ffcff', 0.07, 0.18);
+        rig.kick(0.18);
+        if (near && e.obstacle) {                        // a glint on the obstacle's surface, on the side the craft skimmed
+          const o = e.obstacle;
+          let du = racer.u - o.u, dv = racer.v - o.v; const dl = Math.hypot(du, dv) || 1; du /= dl; dv /= dl;
+          track.worldPos(o.s, o.u + du * ((o.r || 1) + 0.4), o.v + dv * ((o.r || 1) + 0.4), _p);
+          fx.emit('pearl', _p, { color: '#9ffcff', intensity: 1 });
+        }
+        maybeCashHint(chain);
+        break;
+      }
+      case 'flowCash': {
+        if (!mine) break;
+        const chain = e.chain | 0;
+        audio.sfx('flowCash', { chain });
+        if (chain >= 2) ui.flash('FLOW \u00d7' + chain, 'gold', 'flow');
+        if (post) post.flash(P.accent || '#ffd166', 0.16, 0.3);
+        fx.emit('boostPop', w.playerPos, { color: '#ffd166', dir: w.playerDir(_d), intensity: 1.3 });
+        rig.kick(0.35);
+        break;
+      }
+      case 'flowLost': {
+        if (!mine) break;
+        if ((e.chain | 0) >= 3 || (e.bank || 0) >= 12) { audio.sfx('flowLost'); ui.flash('FLOW LOST', 'bad', 'flow'); }
         break;
       }
       case 'boost': {
@@ -167,6 +204,15 @@ export function createEvents(h) {
       }
       default: break;
     }
+  }
+
+  // first races only: once a chain is worth cashing, tell the player how (main.js decides whether hints remain)
+  function maybeCashHint(chain) {
+    if (cashHint || chain < 4 || !h.flow.cashHint) return;
+    const w = h.world();
+    if (!w || !w.race || !(w.race.time > 9)) return;           // not on top of GO and the opening tips
+    cashHint = true;
+    if (h.flow.cashHint()) h.ui.flash('BOOST TO CASH IN FLOW', 'info', 'hint');
   }
 
   return { handle };

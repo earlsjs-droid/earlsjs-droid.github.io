@@ -40,6 +40,26 @@ export const TUNING = {
   surgeTau: 0.4,
   ringKick: 2,           // immediate speed gain (m/s) on a ring
   surgeMax: 16,
+  // ---- flow (human racer only): a press-your-luck bonus bank --------------------------------------------------
+  // Every ring, near miss (skimming an obstacle without touching it) and close pass of a rival adds a link to the chain
+  // and banks bonus energy; later links in a chain are worth more. Starting a boost cashes the bank in (it burns before the
+  // meter, plus a speed burst). A hit or a missed ring loses the whole bank. Rivals do not use flow (their pace is tuned
+  // separately), so it never changes how the AI races.
+  flow: true,
+  flowRing: 1,           // energy banked per ring link (x the chain multiplier): rings mostly grow the multiplier
+  flowNear: 6,           // ... per near miss: the risky links are where the bank grows
+  flowPass: 5,           // ... per close pass of a rival
+  flowStep: 0.25,        // multiplier grows by this per link: 1, 1.25, 1.5 ...
+  flowMultMax: 3,        //   ... up to this
+  flowBankMax: 100,      // a full extra tank at most
+  nearBand: 1.4,         // m beyond the hit radius that still counts as a near miss (racing lines keep >= 1.65 m, so it
+                         // takes a deliberate skim; the test bot's ~1.5 m avoidance margin does not trigger it)
+  passLat: 4.0,          // m centre to centre: passing a rival this close (without touching) is a close pass
+  passCool: 4,           // s before the same rival can give another close pass
+  flowSurge: 4,          // m/s surge on cashing in a chain of >= flowBurstMin links (+ flowSurgeLink per link, capped by surgeMax)
+  flowSurgeLink: 0.4,
+  flowKick: 2,           // m/s immediate speed on that cash-in
+  flowBurstMin: 3,
   // ---- drafting ------------------------------------------------------------------------------------------------
   draftRange: 25,        // m behind a rival
   draftWidth: 3.2,       // m lateral
@@ -103,11 +123,17 @@ export class Racer {
     this.pace = 1;           // AI speed factor (1 for humans)
     this.avgSpeed = 0;       // EMA of speed (m/s), for result estimates
     this.ai = false;         // currently driven by the AI
+    this.flow = 0;           // links in the current flow chain (human only)
+    this.flowBank = 0;       // energy banked by the chain, lost on a hit / missed ring, cashed in by starting a boost
+    this.flowBurn = 0;       // cashed-in energy, burnt before the meter while boosting
+    this.flowBest = 0; this.nearMisses = 0; this.closePasses = 0; this.flowCashes = 0;
     // ---- internals ----
     this._inX = 0; this._inY = 0; this._inBoost = false; this._inBrake = false;
     this._boostLock = false; this._stunT = 0; this._inv = 0; this._scrapeT = 1; this._bumpT = 1;
     this._ringN = 0; this._lapStart = 0; this._nextLapS = 0; this._pearlStamp = null;
     this._pearlR = 2.2; this._phase = 0; this._wasBoosting = false;
+    // pending near misses: obstacles crossed inside the near band, awarded once the craft is clear of them
+    this._nmI = new Int32Array(4); this._nmS = new Float64Array(4); this._nmD = new Float32Array(4); this._nmN = 0;
   }
 }
 
@@ -145,6 +171,7 @@ export class World {
     this._evErr = false;
     this._overtakeT = 9;
     this._order = new Int8Array(8); this._aheadOfP = new Uint8Array(8);
+    this._passDs = new Float32Array(8); this._passT = new Float32Array(8).fill(-99); this._touchT = new Float32Array(8).fill(-99);
     // ---- 1 m tables ----
     const L = this.L, n = Math.ceil(L);
     this.nT = n; this.dsT = L / n; this.invDsT = n / L;
@@ -194,6 +221,7 @@ export class World {
     r.finished = false; r.finishTime = null; r.finishOrder = 0; r.lapTimes.length = 0; r.bestLap = null; r.lastLapTime = null;
     r.ringStreak = 0; r.pearls = 0; r.lapTime = 0; r.surge = 0; r.rings = 0; r.ringsMissed = 0; r.hits = 0; r.scrapes = 0; r.bumps = 0;
     r.pace = 1; r.avgSpeed = 0; r.position = r.id + 1;
+    r.flow = 0; r.flowBank = 0; r.flowBurn = 0; r.flowBest = 0; r.nearMisses = 0; r.closePasses = 0; r.flowCashes = 0; r._nmN = 0;
     r._inX = 0; r._inY = 0; r._inBoost = false; r._inBrake = false; r._boostLock = false; r._stunT = 0; r._inv = 0; r._scrapeT = 1; r._bumpT = 1;
     r._lapStart = 0; r._nextLapS = this.L; r._wasBoosting = false;
     r._pearlR = r.ai ? T.pearlRadiusAI : T.pearlRadius;
@@ -220,9 +248,38 @@ export class World {
 // per-racer physics
 // =====================================================================================================================
 
+/** flow applies to the human racer only (not rivals, not the attract-mode autopilot) */
+function flowOn(w, r) { return w.T.flow && r.isPlayer && !r.ai && !w.demo && !r.finished; }
+
+/** add a link to the racer's flow chain and bank its energy. kind: 'ring' | 'near' | 'pass' */
+function addFlow(w, r, kind, extra) {
+  const T = w.T;
+  r.flow++; if (r.flow > r.flowBest) r.flowBest = r.flow;
+  const base = kind === 'near' ? T.flowNear : kind === 'pass' ? T.flowPass : T.flowRing;
+  const mult = Math.min(T.flowMultMax, 1 + T.flowStep * (r.flow - 1));
+  const add = base * mult;
+  r.flowBank = Math.min(T.flowBankMax, r.flowBank + add);
+  if (kind !== 'ring') w.emit({ type: kind === 'near' ? 'nearMiss' : 'closePass', racer: r, chain: r.flow, bank: r.flowBank, added: add, ...extra });
+}
+
+/** the chain breaks: the bank is gone. reason: 'hit' | 'miss' */
+function loseFlow(w, r, reason) {
+  r._nmN = 0;
+  if (r.flow <= 0 && r.flowBank <= 0) return;
+  const chain = r.flow, bank = r.flowBank;
+  r.flow = 0; r.flowBank = 0;
+  w.emit({ type: 'flowLost', racer: r, chain, bank, reason });
+}
+
 function setBoosting(w, r, on) {
   if (r.boosting === on) return;
   r.boosting = on;
+  if (on && r.flowBank > 0 && flowOn(w, r)) {               // cash in: the bank burns first, plus a burst of speed
+    const T = w.T, chain = r.flow, bank = r.flowBank;
+    r.flowBurn += bank; r.flowBank = 0; r.flow = 0; r.flowCashes++;
+    if (chain >= T.flowBurstMin) { r.surge = Math.min(T.surgeMax, r.surge + T.flowSurge + T.flowSurgeLink * chain); r.speed += T.flowKick; }
+    w.emit({ type: 'flowCash', racer: r, chain, bank });
+  }
   if (!r.finished) w.emit({ type: 'boost', racer: r, on });
 }
 
@@ -257,13 +314,15 @@ function checkRings(w, r, s0, u0, v0, s1, u1, v1) {
       r.boost = Math.min(T.boostMax, r.boost + T.ringEnergy);
       r.surge = Math.min(T.surgeMax, r.surge + T.ringSurge);
       r.speed += T.ringKick;
+      if (flowOn(w, r)) addFlow(w, r, 'ring');
       const ring = w.course.rings[k];
-      w.emit({ type: 'ring', racer: r, ring, ringId: k, streak: r.ringStreak, lap });
+      w.emit({ type: 'ring', racer: r, ring, ringId: k, streak: r.ringStreak, lap, flow: r.flow });
     } else {
       r.ringsMissed++;
-      const had = r.ringStreak;
+      const had = r.ringStreak, hadFlow = r.flow;
       r.ringStreak = 0;
-      w.emit({ type: 'ringMiss', racer: r, ring: w.course.rings[k], ringId: k, hadStreak: had });
+      if (flowOn(w, r)) loseFlow(w, r, 'miss');
+      w.emit({ type: 'ringMiss', racer: r, ring: w.course.rings[k], ringId: k, hadStreak: had, hadFlow });
     }
   }
 }
@@ -300,6 +359,7 @@ function checkObstacles(w, r, s0, u0, v0, s1, u1, v1) {
   const n = w.nObs;
   if (!n || r._inv > 0 || r.finished) return;
   const L = w.L, T = w.T, S = w.obsS;
+  const flow = flowOn(w, r);
   const pad = w.obsRMax + CRAFT_R * T.obstacleScale + 0.1;
   const lo = s0 - pad, hi = s1 + pad, base = Math.floor(s0 / L) * L;
   const sdx = s1 - s0, sdy = u1 - u0, sdz = v1 - v0, sl2 = sdx * sdx + sdy * sdy + sdz * sdz, oU = w.obsU, oV = w.obsV;   // segPointD2 inlined (see checkPearls)
@@ -323,11 +383,31 @@ function checkObstacles(w, r, s0, u0, v0, s1, u1, v1) {
         r.speed *= T.hitSpeed; r.surge = 0;
         r._stunT = T.stunTime; r.stun = 1; r._inv = T.hitInvuln;
         r.ringStreak = 0; r.hits++;
+        if (flow) loseFlow(w, r, 'hit');
         if (r.boosting) { setBoosting(w, r, false); }
         r._boostLock = true;
         w.emit({ type: 'hit', racer: r, obstacle: w.course.obstacles[i], obstacleId: i });
         return;
       }
+      // near miss: crossing the obstacle's plane just outside the hit radius. Queued, and only awarded once the craft is past
+      // the obstacle's far side without touching it (a late swerve into it is still a hit, and the hit empties the queue)
+      if (flow && os > s0 && os <= s1 && r._nmN < 4) {
+        const f = sdx > 1e-9 ? (os - s0) / sdx : 1;
+        const cu = u0 + sdy * f - oU[i], cv = v0 + sdz * f - oV[i];
+        const gap = Math.sqrt(cu * cu + cv * cv) - reach;
+        if (gap > 0 && gap <= T.nearBand) { const q = r._nmN++; r._nmI[q] = i; r._nmS[q] = os + reach; r._nmD[q] = gap; }
+      }
+    }
+  }
+  // award queued near misses the craft is now clear of
+  if (flow) {
+    for (let q = 0; q < r._nmN;) {
+      if (s1 >= r._nmS[q]) {
+        const i = r._nmI[q], gap = r._nmD[q];
+        r._nmN--; r._nmI[q] = r._nmI[r._nmN]; r._nmS[q] = r._nmS[r._nmN]; r._nmD[q] = r._nmD[r._nmN];
+        r.nearMisses++;
+        addFlow(w, r, 'near', { obstacle: w.course.obstacles[i], obstacleId: i, gap });
+      } else q++;
     }
   }
 }
@@ -344,16 +424,19 @@ function stepRacer(w, r, h) {
   r.surge *= Math.exp(-h / T.surgeTau); if (r.surge < 0.01) r.surge = 0;
 
   // ---- boost state ---------------------------------------------------------------------------------------------
+  const avail = r.boost + r.flowBank;                 // a banked flow can start a boost on an empty meter (and cashes in)
   if (!r._inBoost) r._boostLock = false;
-  else if (r.boost >= T.boostRelock) r._boostLock = false;
+  else if (avail >= T.boostRelock) r._boostLock = false;
   const wantBoost = r._inBoost && !r._inBrake;
   if (r.boosting) {
     if (!wantBoost) setBoosting(w, r, false);
     else {
-      r.boost -= T.boostDrain * h;
-      if (r.boost <= 0) { r.boost = 0; setBoosting(w, r, false); r._boostLock = true; }
+      let use = T.boostDrain * h;
+      if (r.flowBurn > 0) { const b = Math.min(r.flowBurn, use); r.flowBurn -= b; use -= b; }
+      r.boost -= use;
+      if (r.boost <= 0) { r.boost = 0; if (r.flowBurn <= 0) { setBoosting(w, r, false); r._boostLock = true; } }
     }
-  } else if (wantBoost && !r._boostLock && r.boost >= T.boostMin) setBoosting(w, r, true);
+  } else if (wantBoost && !r._boostLock && avail >= T.boostMin) setBoosting(w, r, true);
   else if (r.boost < T.boostMax) { r.boost += T.boostPassive * h; if (r.boost > T.boostMax) r.boost = T.boostMax; }
 
   // ---- track samples at s --------------------------------------------------------------------------------------
@@ -513,6 +596,7 @@ function collideRacers(w, h) {
       const q = (ds / T.bumpHalfS) * (ds / T.bumpHalfS) + d2 / (T.bumpHalfL * T.bumpHalfL);
       if (q >= 1) continue;
       const pen = 1 - Math.sqrt(q);                 // 0..1
+      if (i === 0) w._touchT[j] = w.time;           // racer 0 is the human: a touch spoils a close pass on that rival
       let d = Math.sqrt(d2);
       if (d < 0.05) { const ang = (a.id * 7 + b.id * 13) * 0.9 + 0.3; du = Math.cos(ang); dv = Math.sin(ang); d = 1; }
       const nx = du / d, ny = dv / d;               // from a to b in the (u,v) plane
@@ -541,6 +625,7 @@ const rankKey = (r) => (r.finished ? 1e9 - r.finishOrder : r.s);
 
 export function initRanks(w) {
   const R = w.racers;
+  w._passDs.fill(0); w._passT.fill(-99); w._touchT.fill(-99);        // close-pass memory (the race clock restarts at 0)
   for (let j = 0; j < R.length; j++) w._aheadOfP[j] = R[j].s > R[0].s ? 1 : 0;
   updateRanks(w, false);
   w._overtakeT = 9;
@@ -580,6 +665,22 @@ export function updateRanks(w, events) {
   }
 }
 
+/** close passes: the human overtakes a rival with little room to spare and without touching it */
+function checkPasses(w) {
+  const R = w.racers, p = R[0], T = w.T, L = w.L;
+  if (!p || !flowOn(w, p) || !w.active) return;
+  for (let j = 1; j < R.length; j++) {
+    const o = R[j];
+    let ds = o.s - p.s; ds -= L * Math.floor(ds / L + 0.5);       // > 0: rival ahead
+    const was = w._passDs[j]; w._passDs[j] = ds;
+    if (o.finished || !(was > 0 && ds <= 0 && was < 6)) continue;   // the rival just went from ahead to level / behind
+    const lat = Math.hypot(o.u - p.u, o.v - p.v);
+    if (lat > T.passLat || w.time - w._touchT[j] < 0.6 || w.time - w._passT[j] < T.passCool || p._inv > 0) continue;
+    w._passT[j] = w.time; p.closePasses++;
+    addFlow(w, p, 'pass', { other: o, gap: lat });
+  }
+}
+
 /** advance the whole race by one small step h (seconds). Only call while the race is running. */
 export function stepWorld(w, h) {
   const R = w.racers, n = R.length;
@@ -587,6 +688,7 @@ export function stepWorld(w, h) {
   computeDraft(w, h);
   for (let i = 0; i < n; i++) stepRacer(w, R[i], h);
   collideRacers(w, h);
+  checkPasses(w);
   updateRanks(w, true);
   w.time += h;
 }
