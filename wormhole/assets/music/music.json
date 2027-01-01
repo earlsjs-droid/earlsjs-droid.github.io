@@ -1,0 +1,84 @@
+{
+ "tracks": {
+  "title": {
+   "title": "V.I.T.",
+   "bpm": 140,
+   "bar": 1.714286,
+   "gain": 0.6955,
+   "file": "vit.mp3",
+   "total": 27.628571,
+   "tail": 443,
+   "sections": {
+    "open": { "at": 0.1, "len": 13.714286, "loop": false, "level": "light", "next": "hold", "grid": 1, "lufs": -25.5, "bars": [ 0, 8 ] },
+    "hold": { "at": 13.814286, "len": 13.714286, "loop": true, "level": "light", "grid": 1, "lufs": -23.4, "bars": [ 8, 16 ] }
+   },
+   "start": [ "open", "hold" ],
+   "flow": {}
+  },
+  "A": {
+   "title": "Coasting",
+   "bpm": 142,
+   "bar": 1.690141,
+   "gain": 0.4883,
+   "file": "coasting.mp3",
+   "total": 68.405646,
+   "tail": 446,
+   "sections": {
+    "open": { "at": 0.1, "len": 13.521127, "loop": false, "level": "light", "next": "cruise", "grid": 1, "lufs": -23.6, "bars": [ 0, 8 ] },
+    "cruise": { "at": 13.621134, "len": 13.521127, "loop": true, "level": "light", "grid": 1, "lufs": -21.4, "bars": [ 8, 16 ] },
+    "ride": { "at": 27.342245, "len": 13.521127, "loop": true, "level": "mid", "grid": 0.5, "lufs": -20.1, "bars": [ 32, 40 ] },
+    "drop": { "at": 41.063379, "len": 13.521127, "loop": false, "level": "full", "next": "drop2", "grid": 1, "lufs": -18.3, "bars": [ 48, 56 ] },
+    "drop2": { "at": 54.784512, "len": 13.521127, "loop": false, "level": "full", "next": "drop", "grid": 1, "lufs": -19.0, "bars": [ 80, 88 ] }
+   },
+   "start": [ "open", "ride" ],
+   "flow": {
+    "tunnel": "ride",
+    "exit": [ "drop", "drop2" ]
+   }
+  },
+  "B": {
+   "title": "Earth Orbit",
+   "bpm": 143,
+   "bar": 1.678322,
+   "gain": 0.6132,
+   "file": "earth_orbit.mp3",
+   "total": 67.73288,
+   "tail": 163,
+   "sections": {
+    "arp": { "at": 0.1, "len": 13.426573, "loop": false, "level": "light", "lift": 2, "next": "line", "grid": 1, "lufs": -26.0, "bars": [ 0, 8 ] },
+    "line": { "at": 13.526576, "len": 13.426573, "loop": true, "level": "light", "lift": 2, "grid": 1, "lufs": -20.7, "bars": [ 8, 16 ] },
+    "wide": { "at": 26.953152, "len": 13.426573, "loop": true, "level": "mid", "lift": 1, "grid": 1, "lufs": -19.2, "bars": [ 16, 24 ] },
+    "drop": { "at": 40.579728, "len": 13.426573, "loop": false, "level": "full", "next": "drop2", "grid": 2, "lufs": -17.9, "bars": [ 32, 40 ] },
+    "drop2": { "at": 54.206304, "len": 13.426573, "loop": false, "level": "full", "next": "drop", "grid": 2, "lufs": -18.1, "bars": [ 80, 88 ] }
+   },
+   "start": [ "arp", "line" ],
+   "flow": {
+    "gate1": [ "line", "wide" ],
+    "gate2": [ "drop", "drop2" ]
+   }
+  },
+  "C": {
+   "title": "Mars Orbit",
+   "bpm": 150,
+   "bar": 1.6,
+   "gain": 0.4462,
+   "file": "mars_orbit.mp3",
+   "total": 64.2,
+   "tail": 443,
+   "sections": {
+    "dark": { "at": 0.1, "len": 12.8, "loop": false, "level": "mid", "next": "void", "grid": 2, "lufs": -19.8, "bars": [ 40, 48 ] },
+    "void": { "at": 12.9, "len": 6.4, "loop": false, "level": "light", "next": "swell", "grid": 1, "lufs": -27.3, "bars": [ 48, 52 ] },
+    "swell": { "at": 19.3, "len": 3.2, "loop": true, "level": "light", "grid": 1, "lufs": -26.1, "bars": [ 52, 54 ] },
+    "rise": { "at": 24.1, "len": 1.6, "loop": false, "level": "light", "next": "drop", "grid": 1, "lufs": -26.1, "bars": [ 55, 56 ] },
+    "drop": { "at": 25.7, "len": 12.8, "loop": false, "level": "full", "next": "drop2", "grid": 2, "lufs": -17.1, "bars": [ 56, 64 ] },
+    "drop2": { "at": 38.5, "len": 12.8, "loop": false, "level": "full", "next": "drop", "grid": 2, "lufs": -18.2, "bars": [ 64, 72 ] },
+    "eclipse": { "at": 51.3, "len": 12.8, "loop": false, "level": "light", "next": "void", "grid": 2, "lufs": -24.7, "bars": [ 72, 80 ] }
+   },
+   "start": [ "eclipse", "dark" ],
+   "flow": {
+    "glow": "rise",
+    "sunrise": [ "drop2", "drop" ]
+   }
+  }
+ }
+}

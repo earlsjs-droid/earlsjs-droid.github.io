@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#000000">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="description" content="Fly a small ship through three wormholes, past Saturn, Earth and Jupiter.">
+<meta property="og:title" content="Wormhole test">
+<meta property="og:description" content="Fly a small ship through three wormholes, past Saturn, Earth and Jupiter.">
+<title>Wormhole test</title>
+<link rel="icon" href="data:,">
+<link rel="preload" href="assets/font/testimony.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="assets/font/tall.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="css/style.css">
+<script type="importmap">{ "imports": { "three": "./vendor/three/three.module.min.js", "three/addons/": "./vendor/three/addons/" } }</script>
+</head>
+<body data-state="loading">
+<canvas id="view"></canvas>
+<div id="veil"></div>
+
+<div id="load" role="status" aria-label="Loading"><i></i></div>
+
+<button id="title" type="button" aria-label="Wormhole test. Start flying.">
+  <span class="name">Wormhole test</span>
+  <span class="go">Tap to fly</span>
+</button>
+
+<div id="hud">
+  <p id="read"><span><b id="speed"></b> m/s</span><span><b id="range"></b> <span id="unit">km</span> <i class="ring"></i></span><span id="pips" aria-hidden="true"><svg viewBox="-6 -6 12 12"><path d="M0 -5 4.33 -2.5V2.5L0 5-4.33 2.5V-2.5Z"/></svg><svg viewBox="-6 -6 12 12"><path d="M0 -5 4.33 -2.5V2.5L0 5-4.33 2.5V-2.5Z"/></svg><svg viewBox="-6 -6 12 12"><path d="M0 -5 4.33 -2.5V2.5L0 5-4.33 2.5V-2.5Z"/></svg></span></p>
+  <div id="place"><p class="big"></p><p class="fact"></p></div>
+  <p id="hint"></p>
+  <svg id="mark" viewBox="-20 -20 40 40" aria-hidden="true"><g class="mouth"><path class="under" d="M0 -6.5A6.5 6.5 0 1 1 -.01 -6.5ZM-4 -11.5 0 -16 4 -11.5"/><path d="M0 -6.5A6.5 6.5 0 1 1 -.01 -6.5ZM-4 -11.5 0 -16 4 -11.5"/></g><g class="gate"><path class="under" d="M0 -7 6.06 -3.5V3.5L0 7-6.06 3.5V-3.5ZM-4 -11.5 0 -16 4 -11.5"/><path d="M0 -7 6.06 -3.5V3.5L0 7-6.06 3.5V-3.5ZM-4 -11.5 0 -16 4 -11.5"/></g></svg>
+  <div id="stick" aria-hidden="true"><i></i></div>
+  <button id="brake" type="button">Brake</button>
+  <button id="boost" type="button">Boost</button>
+  <button id="leave" type="button" aria-label="Back to title"></button>
+</div>
+
+<button id="resume" type="button"><span class="name">Paused</span><span class="go">Tap to continue</span></button>
+<a id="credits" href="credits.html" target="_blank" rel="noopener">Credits</a>
+<button id="sound" type="button" aria-label="Mute sound" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5V14.5H7.5L12 18.5V5.5L7.5 9.5Z"/><path class="on" d="M15 9.2A4 4 0 0 1 15 14.8M17.6 6.6A7.6 7.6 0 0 1 17.6 17.4"/><path class="off" d="M15.5 9.5 20.5 14.5M20.5 9.5 15.5 14.5"/></svg></button>
+<div id="note" role="alert"><p></p><button type="button">Reload</button></div>
+
+<script>
+// Browsers too old for import maps never reach the modules, so say so here.
+if (!(HTMLScriptElement.supports && HTMLScriptElement.supports('importmap'))) {
+  document.body.dataset.state = 'note';
+  document.querySelector('#note p').textContent = 'This needs a newer browser: Safari 16.4 or later, or a current Chrome, Edge or Firefox.';
+}
+</script>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>
