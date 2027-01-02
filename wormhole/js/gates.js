@@ -8,7 +8,7 @@ import { layoutDock } from './gates_dock.js';
 const AMBER = [1, 0.50, 0.14], WARM = [1, 0.84, 0.62], FLARE = 2.7, STEADY = { A: 6, B: 6, C: 15 }, FLASH = { A: 34, B: 34, C: 9 };      // in the dark the lamps are what marks a gate; a camera opened up that far needs less of a flash
 // Cladding colours, as paint albedo: mostly worn off-white, some ochre, primer and replacements.
 const COATS = [[0.60, 0.565, 0.49], [0.60, 0.565, 0.49], [0.57, 0.52, 0.43], [0.52, 0.50, 0.46], [0.40, 0.245, 0.06], [0.33, 0.34, 0.33], [0.27, 0.10, 0.055]];
-// The next gate ahead calls from far off: every few seconds a soft amber run round its lamps, like a runway's approach lights, so it can be found among the rocks.
+// The next gate calls from far off: every few seconds a soft amber run round its lamps, like a runway's approach lights, so it can be found among the rocks.
 const CALL = { A: 18, B: 18, C: 8 }, EVERY = 2.8, HEARD = 300;
 const TORN = { A: 2, B: 0, C: 1 };                    // which side of the broken gate is ripped open: where the light shows it best
 const mulberry = (a) => () => { a |= 0; a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
@@ -87,7 +87,7 @@ export async function createGates(id, { renderer, tier, assets, sunDir }) {
   }
 
   // The lamps run round the ring as the ship comes through: started a moment ahead, or the camera would be past it before there was anything to see.
-  let clock = 0, sorted = '', next = null; const last = new THREE.Vector3(), flare = (g) => { if (clock - g.flare > 4) g.flare = clock; };
+  let clock = 0, sorted = '', next = null, wanted = -1, still = false; const last = new THREE.Vector3(), flare = (g) => { if (clock - g.flare > 4) g.flare = clock; };
   function approach(g, dt, camPos) {
     v.copy(camPos).applyMatrix4(g.inv); const r = Math.hypot(v.x, v.y), z = v.z, closing = (c.copy(last).applyMatrix4(g.inv).z - z) / dt; last.copy(camPos);
     if (z > 0 && z < 600 && r < GATE.inner && closing > 20 && closing < 900 && z / closing < 1.6) flare(g);
@@ -95,8 +95,10 @@ export async function createGates(id, { renderer, tier, assets, sunDir }) {
   return {
     group, colliders, gates,
     passed(index) { if (gates[index]) flare(gates[index]); },
+    // Which gate the flight goes for next (none past the last), and whether the player asked for less movement: then no gate calls.
+    calling(index, calm) { wanted = index; still = !!calm; },
     update(dt, t, camPos, camera, place) {
-      clock = t; const ahead = gates.find((g) => g.pos.z < camPos.z - 20); next = ahead && ahead.pos.distanceTo(camPos) > HEARD ? ahead : null;      // the route runs down -z
+      clock = t; const ahead = gates[wanted]; next = ahead && !still && ahead.pos.distanceTo(camPos) > HEARD ? ahead : null;
       const near = gates.reduce((a, b) => (a.pos.distanceToSquared(camPos) < b.pos.distanceToSquared(camPos) ? a : b));
       const redo = fine.lost(); for (const g of gates) if (redo || (g === near && g.sun.angleTo(sunDir) > 0.005 && (place?.sunLevel ?? 1) > 0)) { fine.draw(g.k, g.casters, sunDir, g === docked ? Z.clone().transformDirection(g.m) : g.long); g.sun.copy(sunDir); }
       const level = cells.map((p, i) => { const d = p.distanceTo(camPos), f = camera ? 1 : 0; return d < f * (i < 3 ? NEAR : NEAR * 0.4) ? 0 : d < (i < 3 ? MIDDLE : MIDDLE * 0.5) ? 1 : 2; }), key = level.join(''); if (key !== sorted) { sorted = key; for (const p of Object.values(parts)) p.sort(level); }

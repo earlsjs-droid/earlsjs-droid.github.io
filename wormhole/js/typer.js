@@ -15,6 +15,7 @@ export function createTyper(heard, calm) {
       node.classList.add('typed'); node.replaceChildren(...cells);
       if (calm()) { settle(job); done?.(); } else queue.push(job);
     },
+    get busy() { return queue.length > 0 && queue[0].delay <= 0; },          // a line is being typed now
     finish(node) { drop((j) => !node || j.node === node); },
     stop(node) { drop((j) => j.node === node, false); },
     update(dt) {

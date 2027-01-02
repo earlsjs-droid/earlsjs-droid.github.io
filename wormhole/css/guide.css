@@ -1,13 +1,16 @@
 /* The way on (js/guide.js): a bracket round the next gate or bubble, its name and distance, chevrons ahead of the ship. Same ink and glow as the rest of the displays. */
+/* --big (set by guide.js) grows the lines with a large screen, as the shapes themselves grow. */
 #guide { position: absolute; left: 0; top: 0; width: 100%; height: 100%; overflow: visible; fill: none; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
 #guide path { vector-effect: non-scaling-stroke; }
-#guide .under { stroke: rgba(0, 0, 0, .45); stroke-width: 4.6; }
-#guide .halo { stroke: rgba(var(--tint), .2); stroke-width: 4; }
-#guide .line { stroke: var(--ink); stroke-width: 1.3; }
-#guide > g:not(:first-child) .under { stroke: rgba(0, 0, 0, .55); stroke-width: 7; }            /* the chevrons: a touch bolder than the bracket, to hold over cloud */
-#guide > g:not(:first-child) .halo { stroke-width: 6; stroke: rgba(var(--tint), .26); }
-#guide > g:not(:first-child) .line { stroke-width: 2; }
+#guide .under { stroke: rgba(0, 0, 0, .45); stroke-width: calc(4.6px * var(--big, 1)); }
+#guide .halo { stroke: rgba(var(--tint), .2); stroke-width: calc(4px * var(--big, 1)); }
+#guide .line { stroke: var(--ink); stroke-width: calc(1.3px * var(--big, 1)); }
+#guide > g:not(:first-child) .under { stroke: rgba(0, 0, 0, .55); stroke-width: calc(7px * var(--big, 1)); }            /* the chevrons: a touch bolder than the bracket, to hold over cloud */
+#guide > g:not(:first-child) .halo { stroke-width: calc(6px * var(--big, 1)); stroke: rgba(var(--tint), .26); }
+#guide > g:not(:first-child) .line { stroke-width: calc(2px * var(--big, 1)); }
 #tag { position: absolute; left: 0; top: 0; display: flex; flex-direction: column; align-items: center; gap: 3px; white-space: nowrap; text-shadow: var(--halo); pointer-events: none; will-change: transform; }
+/* A soft shade behind the words, as behind the place's name and the hint, so the small amber figures hold over sunlit rock. */
+#tag::before { content: ""; position: absolute; z-index: -1; left: 50%; top: 50%; width: calc(100% + 3.2em); height: calc(100% + 1.8em); transform: translate(-50%, -50%); background: radial-gradient(closest-side, rgba(0, 0, 0, .5), rgba(0, 0, 0, .24) 60%, transparent); }
 #tag .to { font-family: Tall, "Avenir Next Condensed", "Arial Narrow", sans-serif; font-size: 21px; line-height: 1; letter-spacing: .12em; margin-right: -.12em; }
 #tag .to:empty { display: none; }
 #tag .far { font-size: 10px; line-height: 14px; letter-spacing: .3em; margin-right: -.3em; color: var(--ink); }

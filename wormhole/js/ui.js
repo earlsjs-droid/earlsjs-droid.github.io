@@ -15,9 +15,10 @@ export function createUI({ canvas, phone, audio, typed = (kind) => audio.letter(
   const el = Object.fromEntries(['load', 'title', 'hud', 'read', 'speed', 'range', 'unit', 'pips', 'place', 'hint', 'mark', 'stick', 'boost', 'brake', 'leave', 'resume', 'sound', 'credits', 'note'].map((id) => [id, $(id)]));
   const still = matchMedia('(prefers-reduced-motion: reduce)'), bar = el.load.firstElementChild, knob = el.stick.firstElementChild, pips = [...el.pips.children];
   const [name, call] = el.title.children, typer = createTyper(typed, () => still.matches);
-  const guide = createGuide({ mark: el.mark, typed, calm: () => still.matches });          // the way to the next gate or bubble
+  // The way to the next gate or bubble. Its letters tick only while no other line is being typed, so that two never chatter at once.
+  const guide = createGuide({ mark: el.mark, typed: (kind) => { if (!typer.busy) typed(kind); }, calm: () => still.matches });
   const held = new Set(), touch = { boost: null, brake: null }, stick = { id: null, x0: 0, y0: 0, x: 0, y: 0 }, keys = { x: 0, y: 0 };
-  let state = 'loading', flight = null, moved = false, done = 0, dip = 0, tick = 0, hintFor = 0, padWas = false, turned = false, naming = 0, advice = '', night = 0;
+  let state = 'loading', flight = null, moved = false, done = 0, dip = 0, tick = 0, hintFor = 0, padWas = false, turned = false, naming = 0, advice = [], night = 0;
 
   const go = (next) => { state = next; body.dataset.state = next; audio.pause(next === 'pause' || next === 'note'); };
   const touchy = (on) => { body.classList.toggle('touch', on); typer.finish(call); call.textContent = on ? 'Tap to fly' : 'Click to fly'; el.resume.lastElementChild.textContent = on ? 'Tap to continue' : 'Click to continue'; };
@@ -49,7 +50,8 @@ export function createUI({ canvas, phone, audio, typed = (kind) => audio.letter(
   function announce(place, delay = 0) { naming = Infinity; const [big, fact] = el.place.children; fact.replaceChildren(); el.place.classList.add('on'); typer.write(big, PLACES[place].name.replace(/'/, '’'), { delay }); typer.write(fact, SUN[place], { done: () => { naming = 3.2; } }); }
   function takeOver() {
     letGo(); go('fly'); moved = turned = false; hintFor = 9; guide.reset(); typer.finish(); el.hint.classList.remove('on'); announce(flight.state.shipPlace, 0.5);
-    advice = body.classList.contains('touch') ? 'Drag to steer. Follow the arrows through the gates' : 'Arrow keys steer, Space boosts, Shift brakes. Follow the arrows through the gates';
+    // First how to steer, until the player does; then, once, where to go.
+    advice = [body.classList.contains('touch') ? 'Drag to steer' : 'Arrow keys steer, Space boosts, Shift brakes', 'Follow the arrows through the gates'];
   }
   function start() {
     audio.unlock();
@@ -135,8 +137,9 @@ export function createUI({ canvas, phone, audio, typed = (kind) => audio.letter(
       typer.update(dt); adapt(s, dt); if (state !== 'fly') return;
       for (const e of s.events) if (e.type === 'cross') announce(e.place, 0.35);
       if ((naming -= dt) <= 0) el.place.classList.remove('on');
-      hintFor = turned ? Math.min(hintFor, 0) : hintFor - dt; const helping = hintFor > 0 && hintFor < 8;
-      if (helping !== el.hint.classList.contains('on')) { el.hint.classList.toggle('on', helping); if (helping) typer.write(el.hint, advice); else typer.stop(el.hint); }
+      hintFor = (turned && advice.length > 1 ? Math.min(hintFor, 0) : hintFor) - dt; if (hintFor < -0.6 && advice.length > 1) { advice.shift(); hintFor = 7.5; }
+      const helping = hintFor > 0 && hintFor < 8, last = advice.length === 1;       // the last line stays up a while after it is typed, however long it waited its turn
+      if (helping !== el.hint.classList.contains('on')) { el.hint.classList.toggle('on', helping); if (helping) typer.write(el.hint, advice[0], { done: () => { if (last) hintFor = Math.max(hintFor, 4.5); } }); else typer.stop(el.hint); }
       for (let i = 0; i < 3; i++) { const v = s.gate === i ? 'next' : s.gates[i]; if (pips[i].dataset.is !== v) pips[i].dataset.is = v; }
       if ((tick -= dt) <= 0) {
         tick = 0.1; figures(el.speed, String(Math.round(s.speed))); const d = s.distance;
