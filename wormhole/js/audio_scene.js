@@ -5,7 +5,7 @@ import { PLACES, PULL_LEAD, SPOOL } from './audio_mix.js';
 const NEXT = { A: 'B', B: 'C', C: 'A' }, FAR = 1e5, TWO_PI = Math.PI * 2;
 const LEAK = 620;                                        // metres from the bubble at which the next place starts to be heard
 const LOOPS = ['hull.cruise', 'hull.boost', 'hull.turbine', 'hull.rattle', 'hull.brake', 'hull.scrape', 'hull.moan', 'hull.throat', 'cabin.air', 'cabin.pump', 'headset.buzz', 'headset.static', 'headset.floor'];
-const LIMITS = { speed: [0, 2000], throttle: [0, 1], boost: [0, 1], brake: [0, 1], yaw: [-1, 1], pitch: [-1, 1], roll: [-1, 1], heat: [0, 1], tuck: [0, 1], lights: [0, 1], transit: [0, 1], progress: [0, 1], sunLevel: [0, 1], enclosed: [0, 1], distance: [0, FAR], gateDistance: [0, FAR], gate: [0, 9], wall: [0, FAR] };
+const LIMITS = { slow: [0.05, 1], speed: [0, 2000], throttle: [0, 1], boost: [0, 1], brake: [0, 1], yaw: [-1, 1], pitch: [-1, 1], roll: [-1, 1], heat: [0, 1], tuck: [0, 1], lights: [0, 1], transit: [0, 1], progress: [0, 1], sunLevel: [0, 1], enclosed: [0, 1], distance: [0, FAR], gateDistance: [0, FAR], gate: [0, 9], wall: [0, FAR] };
 const known = (p) => typeof p === 'string' && Object.hasOwn(PLACES, p);
 
 export function createScene({ chain, voices, rnd, wantPlace }) {
@@ -15,8 +15,8 @@ export function createScene({ chain, voices, rnd, wantPlace }) {
   const sway = (k, period, at) => 0.6 * Math.sin((TWO_PI * at) / period + phase[k]) + 0.4 * Math.sin((TWO_PI * at) / (period * 0.381) + phase[(k + 3) % 8]);   // slow wandering, -1..1
 
   // Everything remembered between steps. c holds the last good value of every field of S.
-  const c = { speed: 120, throttle: 0.55, boost: 0, brake: 0, yaw: 0, pitch: 0, roll: 0, heat: 0.1, tuck: 0, lights: 0, transit: 0, progress: 0, sunLevel: 1, enclosed: 0, distance: FAR, gateDistance: FAR, gate: 0, wall: FAR, auto: false };
-  let place = null, started = false, title = false, near = false, needed = '', crossed = false, pull = 0, hold = -1;
+  const c = { slow: 1, speed: 120, throttle: 0.55, boost: 0, brake: 0, yaw: 0, pitch: 0, roll: 0, heat: 0.1, tuck: 0, lights: 0, transit: 0, progress: 0, sunLevel: 1, enclosed: 0, distance: FAR, gateDistance: FAR, gate: 0, wall: FAR, auto: false };
+  let place = null, started = false, title = false, near = false, needed = '', crossed = false, pull = 0, hold = -1, through = false;
   let gateAt = -9, boosting = false, boostAt = -9, spool = null, turning = 0, grown = 0, spin = 1, braking = false, roar = 0, thrust = 0.5, brakeRoar = 0, surge = 0;
   let lit = false, open = false, late = 0, hot = 0, warmth = 0, warmed = false, shade = 0, scrapeTill = -1, touched = -9, knock = 0;
   let radioDuck = 0, duckHold = -1, voiceUp = 0.4, loudTill = -1, bloom = 0, bloomed = false, buried = false, tuned = false, bar = 0, bars = -9, hailed = -1, coil = null, grip = null, holds = 0, wasOff = FAR, closing = 1, drift = 0, count = 1;
@@ -204,6 +204,7 @@ export function createScene({ chain, voices, rnd, wantPlace }) {
     places,
     step(dt, S, at) {
       const events = read(S && typeof S === 'object' ? S : {}), cross = events.find((e) => e.type === 'cross'), to = known(S?.place) ? S.place : known(cross?.place) ? cross.place : place ?? 'A';
+      voices.pace(c.slow);                                          // S.slow, the flight's seconds to a real one: near a throat every tape of the ship runs slower and lower
       if (!started) { started = true; for (const k in was) was[k] = c[k]; lit = c.lights > 0.5; title = true; late = at; wasOff = c.gateDistance; callTill = at + between(7, 10); for (const k in due) due[k] += at; }
       near = c.distance < 1700;
       if (to !== place) { place = to; owed = PLACES[place].owed; hailed = -1; coil = grip = null; wasOff = c.gateDistance; }
@@ -227,6 +228,8 @@ export function createScene({ chain, voices, rnd, wantPlace }) {
 
       const hush = c.auto ? 0.5 : 1, keep = hush * (1 - pull ** 0.8), close = c.enclosed, down = at < loudTill ? -6 : (S?.music === 'light' ? 2 : -1.5) * smooth(0.15, 0.85, roar), now = dB(down); set.music.to(now, at, now < set.music.value ? 0.07 : 0.3);
       L['hull.throat'].set(hush * pull ** 1.5, 1, at, 0.08);
+      if (cross) through = true; else if (c.slow > 0.999) through = false;
+      chain.thicken((1 - c.slow) * 1.5, at, through);              // slow motion: the air thickens, and clears once the ship is through
       set.hull.to(keep * dB(2 * close - 3.5 * shade), at, 0.06); set.cabin.to(keep * dB(3 * close - 2.5 * shade - 1.5 * roar), at, 0.06); set.headset.to(keep * dB(-0.5 * shade), at, 0.05); set.room.to(1 - 0.35 * close, at, 0.15);
     },
   };

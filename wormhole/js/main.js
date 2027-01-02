@@ -14,6 +14,7 @@ import { createUI } from './ui.js';
 import { createAudio } from './audio.js';
 import { createMusic } from './music.js';
 import { createHaptics } from './haptics.js';
+import { createWarp } from './warp.js';
 
 const P = new URLSearchParams(location.search), MANUAL = P.has('manual');
 const phone = matchMedia('(pointer: coarse)').matches;
@@ -46,7 +47,7 @@ async function boot() {
     pmrem.dispose(); await breathe(0.97); wormhole.capture(renderer, places, true);
   }
 
-  const flight = createFlight({ places }); ui.connect(flight);
+  const flight = createFlight({ places }), warp = createWarp(); ui.connect(flight);
   let scale = +P.get('scale') || 1, time = 0, showShip = true, gloom = 0;
   const fwd = new THREE.Vector3(), L = { sunDir: new THREE.Vector3(), sunColor: new THREE.Color(), sunVisible: 1, env: null, envIntensity: 1, place: 'A', enclosed: 0, lamp: { color: new THREE.Color(), dir: new THREE.Vector3() } };
   const fx = { exposure: 1, balance: [1, 1, 1], rush: 0, flash: 0, fade: 0, sunGlare: 1 };
@@ -62,7 +63,7 @@ async function boot() {
   function apply() {
     const s = flight.state, c = s.camera;
     camera.position.set(...c.pos); camera.quaternion.set(...c.quat);
-    const fov = camera.aspect < 1 ? Math.min(86, c.fov * (1 + (1 - camera.aspect) * 0.62)) : c.fov;
+    const fov = warp.widen(camera.aspect < 1 ? Math.min(86, c.fov * (1 + (1 - camera.aspect) * 0.62)) : c.fov, c.l);
     if (Math.abs(fov - camera.fov) > 1e-3) { camera.fov = fov; camera.updateProjectionMatrix(); }
     shift.set(...eyeShift(c.l, c.pos.map((v, i) => v - track.MOUTHS[c.place][c.mouth][i]))); camera.position.add(shift); camera.updateMatrixWorld();
     ship.group.position.set(...s.ship.pos).add(shift); ship.group.quaternion.set(...s.ship.quat); ship.group.updateMatrixWorld();
@@ -82,6 +83,7 @@ async function boot() {
     fx.exposure = seen.exposure * (s.exposure ?? 1); fx.balance = seen.balance; fx.rush = s.rush ?? 0; fx.flash = s.flash ?? 0;
     fx.sunGlare = place.sunLevel * (wormhole ? wormhole.sunSeen(s.camera, place.sunDir) : 1);
     fx.sunOut = place.sunLevel > 0.001 ? place.sunVisible(camera.position) / place.sunLevel : 0;                      // can the camera itself see the sun
+    warp.look(fx, s, camera);                                       // where the bubble is on the frame, and what the glass makes of it
     const inThroat = wormhole && s.camera.l <= WH.a;                // the lens covers the whole picture there and reads none of the scene
     pipeline.render({ scene: inThroat ? null : place.scene, shipScene: showShip ? ship.scene : null, camera, wormhole, view: { place: place.id, mouth: s.camera.mouth, l: s.camera.l, n: s.camera.n, t: time }, sunDir: place.sunDir, sunColor: place.sunColor, time, fx });
   }
@@ -108,14 +110,21 @@ async function boot() {
     const s = flight.state, g = s.ship, id = s.shipPlace, place = places[id], p = ship.group.position, next = track.GATES[id][s.gate];
     if (place && id === s.camera.place) { heard.progress = place.progress; heard.enclosed = place.enclosed(p); heard.sunLevel = id === 'B' ? place.sunVisible(p) : place.sunLevel; }
     for (const k of ['throttle', 'boost', 'brake', 'yaw', 'pitch', 'roll', 'heat', 'tuck', 'lights']) heard[k] = g[k];
-    audio.update(dt, Object.assign(heard, { place: id, speed: s.speed, transit: s.transit, distance: s.distance, gate: s.gate, gateDistance: next ? Math.hypot(...next.pos.map((v, i) => v - g.pos[i])) : null, auto: s.auto, events: s.events, music: music.level })); music.update(dt, heard);
+    const ear = warp.hearing(s);                                    // slow motion: metres of flight a real second, and real seconds to the crossing
+    audio.update(dt, Object.assign(heard, { place: id, speed: s.speed * ear.rate, away: ear.away, slow: warp.scale, transit: s.transit, distance: s.distance, gate: s.gate, gateDistance: next ? Math.hypot(...next.pos.map((v, i) => v - g.pos[i])) : null, auto: s.auto, events: s.events, music: music.level })); music.update(dt, heard);
+  }
+
+  // One frame of real time. Near a throat the flight and the picture are given less of it (warp.js); the lettering and the sound keep real time.
+  function frame(run, input) {
+    const film = run * warp.pace(run, flight.state, input.calm);
+    step(film, input); draw(film); ui.update(Object.assign(flight.state, { sunLevel: places[flight.state.camera.place].sunLevel, enclosed: heard.enclosed }), run, camera.fov); listen(run);
   }
 
   // Debug hook used by the tests. setPose puts the camera (and optionally the ship) anywhere in a place.
   Object.assign(wh, {
-    THREE, renderer, camera, places, ship, wormhole, flight, pipeline, fx, WH, PLACES, track, eye, ui, audio, music, heard,
+    THREE, renderer, camera, places, ship, wormhole, flight, pipeline, fx, WH, PLACES, track, eye, ui, audio, music, heard, warp,
     step(n = 1, dt = 1 / 60, input) { for (let i = 0; i < n; i++) step(dt, input); },
-    draw: (dt = 0) => draw(dt),
+    draw: (dt = 0) => draw(dt), frame: (dt = 1 / 60, input = { auto: true }) => frame(dt, input),
     setPose({ place = 'A', pos = [0, 0, 600], look = [0, 0, 0], up = [0, 1, 0], fov = CAM.fov, ship: sh = null, shipLook, state }) {
       const s = flight.state, c = s.camera, m = new THREE.Matrix4(), q = new THREE.Quaternion(), ahead = new THREE.Vector3(...look).sub(fwd.set(...pos)).normalize().toArray(), mouth = mouthInView({ place, x: pos }, ahead), rel = pos.map((v, i) => v - track.MOUTHS[place][mouth][i]), d = Math.hypot(...rel);
       m.lookAt(new THREE.Vector3(...pos), new THREE.Vector3(...look), new THREE.Vector3(...up)); q.setFromRotationMatrix(m);
@@ -142,8 +151,7 @@ async function boot() {
     const dt = Math.max(0, Math.min(0.05, (now - last) / 1000)), input = ui.input(dt); last = now;
     if (ui.paused && still) { if (ui.hearing) listen(0); return; }                    // nothing moves: leave the picture standing, but let the sound play on under the sound panel
     still = ui.paused; const run = still ? 0 : dt;
-    step(run, input); draw(run); ui.update(Object.assign(flight.state, { sunLevel: places[flight.state.camera.place].sunLevel, enclosed: heard.enclosed }), run, camera.fov); listen(run);
-    haptics.update(run, flight.state, input);
+    frame(run, input); haptics.update(run, flight.state, input);
     // dynamic resolution: back off when frames run long, recover slowly
     if (dt > 1 / 45) { slow++; fast = 0; } else { fast++; slow = Math.max(0, slow - 0.5); }
     if (slow > 30 && scale > 0.55) { scale = Math.max(0.55, scale - 0.1); slow = 0; resize(); } else if (fast > 600 && scale < 1) { scale = Math.min(1, scale + 0.05); fast = 0; resize(); }

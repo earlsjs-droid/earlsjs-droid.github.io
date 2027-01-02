@@ -98,7 +98,8 @@ export function createMusic({ base = new URL('../assets/music/', import.meta.url
     if (sun.due !== null && flow.glow && !visit.glow && !visit.lit && sun.due - room - deck.length(pick(flow.glow)) < EARLY) { visit.glow = true; moment('glow'); }
   }
   function bubble(now, S) {
-    const away = num(S.speed, 0) > 1 && num(S.distance, null) !== null ? (S.distance + THROAT) / S.speed : null;
+    // S.away: seconds until the ship crosses, when the flight can tell better than distance over speed (time slows near a throat, warp.js).
+    const away = num(S.away, null) ?? (num(S.speed, 0) > 1 && num(S.distance, null) !== null ? (S.distance + THROAT) / S.speed : null);
     if (deck.halt <= now) { if (now > deck.halt + PASSED) { visit.name = deck.section(now).name; visit.near = false; retire(now, 0, 0); } return; }
     if (away > AGAIN) visit.near = true;
     if (away !== null && visit.near) {

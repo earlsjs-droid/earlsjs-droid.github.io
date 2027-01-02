@@ -1,7 +1,7 @@
 // The three paths sound can take to the pilot's ears, the one room they share, and the limiter they meet in.
 //   engine   loops of engines and what they shake > low-pass that opens under boost > given two sides > hull
 //   hull     and everything that knocks at it ----+
-//   cabin    ------------------------------------ + > glue > tape > effects level > master (mute, pause) > limiter
+//   cabin    ------------------------------------ + > glue > tape > effects level > master (mute, pause) > thick > limiter
 //   headset  ------------------------------------ +
 //            each also, by its distance, > the room > glue
 //   headset is made of: radio > level riding > drop-outs > saturation > narrow band > tone > tape delay;  onboard tones join at the saturation
@@ -27,7 +27,9 @@ export function createChain(ctx, seed) {
 
   const master = node('Gain', { gain: 0 }, 2), music = node('Gain', { gain: 1 }, 2), limiter = node('DynamicsCompressor', LIMIT), clip = node('WaveShaper', { curve: softClip(CEILING, 0.6, 1 / makeup(LIMIT)) });
   const own = { music: node('Gain', { gain: 1 }, 2), effects: node('Gain', { gain: 1 }, 2) };
-  line(master, limiter, clip, ctx.destination); line(music, own.music, master);
+  // Slow motion near a throat: the air thickens. A low-pass that is exactly no filter at all while it stands at the top of its range.
+  const top = ctx.sampleRate / 2, thick = node('BiquadFilter', { type: 'lowpass', frequency: top, Q: -3.01 }, 2); let thickness = 0;
+  line(master, thick, limiter, clip, ctx.destination); line(music, own.music, master);
   const bus = node('DynamicsCompressor', GLUE, 2), tape = node('WaveShaper', { curve: softClip(0.92, 0.22, 1 / makeup(GLUE)) });
   line(bus, tape, own.effects, master);
 
@@ -52,6 +54,13 @@ export function createChain(ctx, seed) {
     set: {
       master: follow(master.gain, 0), music: follow(music.gain, 1), hull: follow(hull.gain, 1), open: follow(engine.frequency, 900), cabin: follow(cabin.gain, 1), room: follow(back.gain, 1),
       headset: follow(headset.gain, 1), tone: follow(tone.frequency, 3400), wobble: follow(wobble.gain, 0.001), hiss: follow(hiss.gain, 0),
+    },
+    // How thick the air is, 0 (not at all) to 1 (about 500 Hz and up are gone). Below a hundredth it is none: the filter goes back to the very
+    // top and stays there. through: the ship is out of the throat; the air clears at once, so that the next place's music opens with its
+    // first bar whole, while the ship's sounds stay slowed until time comes back. One filter for both: the graph gains a single node.
+    thicken(amount, at, through = false) {
+      const k = through || amount < 0.01 ? 0 : Math.min(1, amount), f = thick.frequency; if (Math.abs(k - thickness) < 0.01 && (k > 0 || thickness === 0)) return; thickness = k; f.cancelScheduledValues(at);
+      if (k > 0) f.setTargetAtTime(top * (500 / top) ** k, at, 0.04); else { f.setTargetAtTime(top, at, 0.05); f.setValueAtTime(top, at + 0.4); }
     },
     // One short gap in the radio, written down whole.
     gap(at, seconds, depth) { drop.gain.setTargetAtTime(depth / ride, at, 0.004); drop.gain.setTargetAtTime(1 / ride, at + seconds, 0.011); },
