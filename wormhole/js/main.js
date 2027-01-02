@@ -99,6 +99,7 @@ async function boot() {
   function step(dt, input) {
     time += dt; const s = flight.step(dt, input ?? {}); raise(dt, s.camera); apply(); headlights(dt, places[s.camera.place] ?? made[0]);
     for (const e of s.events) if (e.type === 'gate') places[e.place]?.gates.passed?.(e.index);
+    places[s.shipPlace]?.gates.calling?.(s.gate, input?.calm);                          // the gate the guide points to is the one that calls
   }
 
   // What the sound system needs to know of the flight. While the camera is still on the other side of a throat, the light stays as it was.

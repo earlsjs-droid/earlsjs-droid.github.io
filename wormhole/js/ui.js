@@ -1,6 +1,6 @@
 // The page around the picture: loading line, title, readouts, touch, keyboard and gamepad input.
 import { PLACES } from './config.js';
-import { GATES, MOUTHS } from './track.js';
+import { createGuide } from './guide.js';
 import { createTyper } from './typer.js';
 import { createLevels } from './levels.js';
 
@@ -16,8 +16,10 @@ export function createUI({ canvas, phone, audio, haptics = null, typed = (kind) 
   const el = Object.fromEntries(['load', 'title', 'hud', 'read', 'speed', 'range', 'unit', 'pips', 'place', 'hint', 'mark', 'stick', 'boost', 'brake', 'leave', 'resume', 'sound', 'credits', 'note'].map((id) => [id, $(id)]));
   const still = matchMedia('(prefers-reduced-motion: reduce)'), bar = el.load.firstElementChild, knob = el.stick.firstElementChild, pips = [...el.pips.children];
   const [name, call] = el.title.children, words = [...name.querySelectorAll('b, small')], title = words.map((w) => w.textContent).join(' '), typer = createTyper(typed, () => still.matches);
+  // The way to the next gate or bubble. Its letters tick only while no other line is being typed, so that two never chatter at once.
+  const guide = createGuide({ mark: el.mark, typed: (kind) => { if (!typer.busy) typed(kind); }, calm: () => still.matches });
   const held = new Set(), touch = { boost: null, brake: null }, stick = { id: null, x0: 0, y0: 0, x: 0, y: 0 }, keys = { x: 0, y: 0 };
-  let state = 'loading', flight = null, moved = false, done = 0, dip = 0, tick = 0, hintFor = 0, edge = null, padWas = false, turned = false, naming = 0, advice = '', night = 0;
+  let state = 'loading', flight = null, moved = false, done = 0, dip = 0, tick = 0, hintFor = 0, padWas = false, turned = false, naming = 0, advice = [], night = 0;
 
   // The flight never runs under the open sound panel, whatever asked it to start: it waits, held, and flies on when the panel closes.
   const go = (next) => { if (next === 'fly' && levels.open) { back = 'fly'; next = 'pause'; } state = next; body.dataset.state = next; hear(); };
@@ -59,8 +61,9 @@ export function createUI({ canvas, phone, audio, haptics = null, typed = (kind) 
   function greet() { typer.finish(); typer.write(name, title, { delay: 1.1, into: words }); typer.write(call, call.textContent); }
   function announce(place, delay = 0) { naming = Infinity; const [big, fact] = el.place.children; fact.replaceChildren(); el.place.classList.add('on'); typer.write(big, PLACES[place].name.replace(/'/, '’'), { delay }); typer.write(fact, SUN[place], { done: () => { naming = 3.2; } }); }
   function takeOver() {
-    letGo(); go('fly'); moved = turned = false; hintFor = 9; edge = null; typer.finish(); el.hint.classList.remove('on'); announce(flight.state.shipPlace, 0.5);
-    advice = body.classList.contains('touch') ? 'Drag to steer' : 'Arrow keys steer, Space boosts, Shift brakes';
+    letGo(); go('fly'); moved = turned = false; hintFor = 9; guide.reset(); typer.finish(); el.hint.classList.remove('on'); announce(flight.state.shipPlace, 0.5);
+    // First how to steer, until the player does; then, once, where to go.
+    advice = [body.classList.contains('touch') ? 'Drag to steer' : 'Arrow keys steer, Space boosts, Shift brakes', 'Follow the arrows through the gates'];
   }
   function start() {
     audio.unlock();
@@ -135,7 +138,7 @@ export function createUI({ canvas, phone, audio, haptics = null, typed = (kind) 
     connect(f) { flight = f; },
     progress(part) { done = Math.max(done, part || 0); bar.style.transform = `scaleX(${done})`; },
     ready() { bar.style.transform = 'scaleX(1)'; go('title'); greet(); },
-    start, restart, leave,
+    start, restart, leave, guide,
     input(dt) {
       const g = pad(), on = (k) => (held.has(k) ? 1 : 0), calm = still.matches;
       if (state !== 'fly') return { auto: true, calm };
@@ -149,23 +152,15 @@ export function createUI({ canvas, phone, audio, haptics = null, typed = (kind) 
       typer.update(dt); adapt(s, dt); if (state !== 'fly') return;
       for (const e of s.events) if (e.type === 'cross') announce(e.place, 0.35);
       if ((naming -= dt) <= 0) el.place.classList.remove('on');
-      hintFor = turned ? Math.min(hintFor, 0) : hintFor - dt; const helping = hintFor > 0 && hintFor < 8;
-      if (helping !== el.hint.classList.contains('on')) { el.hint.classList.toggle('on', helping); if (helping) typer.write(el.hint, advice); else typer.stop(el.hint); }
+      hintFor = (turned && advice.length > 1 ? Math.min(hintFor, 0) : hintFor) - dt; if (hintFor < -0.6 && advice.length > 1) { advice.shift(); hintFor = 7.5; }
+      const helping = hintFor > 0 && hintFor < 8, last = advice.length === 1;       // the last line stays up a while after it is typed, however long it waited its turn
+      if (helping !== el.hint.classList.contains('on')) { el.hint.classList.toggle('on', helping); if (helping) typer.write(el.hint, advice[0], { done: () => { if (last) hintFor = Math.max(hintFor, 4.5); } }); else typer.stop(el.hint); }
       for (let i = 0; i < 3; i++) { const v = s.gate === i ? 'next' : s.gates[i]; if (pips[i].dataset.is !== v) pips[i].dataset.is = v; }
       if ((tick -= dt) <= 0) {
         tick = 0.1; figures(el.speed, String(Math.round(s.speed))); const d = s.distance;
         figures(el.range, d < 995 ? String(d < 100 ? Math.round(d) : Math.round(d / 10) * 10) : (d / 1000).toFixed(1)); text(el.unit, d < 995 ? 'm' : 'km');
       }
-      // The marker: a small sign just inside the screen edge, pointing the way to turn for the next gate or the next bubble.
-      const c = s.camera, [x, y, z, w] = c.quat, goal = GATES[c.place][s.gate]?.pos ?? MOUTHS[c.place].out, p = c.pos.map((v, i) => v - goal[i]), W = innerWidth, h = innerHeight, tan = Math.tan((fovY * Math.PI) / 360);
-      const tx = 2 * (y * p[2] - z * p[1]), ty = 2 * (z * p[0] - x * p[2]), tz = 2 * (x * p[1] - y * p[0]);          // minus p, turned into the camera's axes
-      const vx = -(p[0] - w * tx + y * tz - z * ty), vy = -(p[1] - w * ty + z * tx - x * tz), vz = -(p[2] - w * tz + x * ty - y * tx);
-      const sx = vx / (-vz * tan * (W / h)), sy = vy / (-vz * tan), seen = s.shipPlace !== c.place || Math.hypot(...p) < 70 || (vz < 0 && Math.abs(sx) < 1 && Math.abs(sy) < 1);
-      if (!seen) {
-        const a = Math.atan2(vx, vy), k = 1 - Math.exp(-dt * 12); edge = edge === null ? a : edge + Math.atan2(Math.sin(a - edge), Math.cos(a - edge)) * k;
-        el.mark.style.transform = `translate(${W / 2 + Math.sin(edge) * (W / 2 - 34)}px, ${h / 2 - Math.cos(edge) * (h / 2 - 34)}px) rotate(${edge}rad)`; el.mark.dataset.to = s.gate < 3 ? 'gate' : 'mouth';
-      } else edge = null;
-      el.mark.classList.toggle('on', !seen);
+      guide.update(s, dt, fovY);
     },
     error(e) {
       console.error(e); const c = document.createElement('canvas');
