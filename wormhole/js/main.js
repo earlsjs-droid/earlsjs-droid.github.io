@@ -56,7 +56,7 @@ async function boot() {
   }
   addEventListener('resize', resize); resize();
 
-  const shift = new THREE.Vector3(), HEADLIGHT = 30000, nod = new THREE.Quaternion(), RIGHT = new THREE.Vector3(1, 0, 0), LIFT = () => (innerHeight < 480 ? 0.145 : 0.1); let lift = LIFT();
+  const shift = new THREE.Vector3(), HEADLIGHT = 30000, nod = new THREE.Quaternion(), RIGHT = new THREE.Vector3(1, 0, 0), LIFT = () => (innerHeight < 480 ? 0.18 : 0.135); let lift = LIFT();
   function apply() {
     const s = flight.state, c = s.camera;
     camera.position.set(...c.pos); camera.quaternion.set(...c.quat);

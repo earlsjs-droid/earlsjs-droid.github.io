@@ -44,7 +44,7 @@ button:focus-visible { outline: 1px solid var(--line); outline-offset: 4px; }
 /* Title and pause: centred low in the frame, under the ship. */
 #title, #resume { inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 11px; padding: 0 24px calc(var(--bottom) + 5vh); text-shadow: var(--halo); cursor: pointer; }
 #title::before { content: ""; position: absolute; inset: auto 0 0; height: 36%; background: linear-gradient(transparent, rgba(0, 0, 0, .5)); }
-@media (orientation: landscape) { #title, #resume { padding-bottom: calc(var(--bottom) + 3vh); } }
+@media (orientation: landscape) { #title, #resume { padding-bottom: calc(var(--bottom) + 1.5vh); } }
 #title > *, #resume > * { position: relative; }
 .name { font-size: clamp(38px, 7.5vmin + 14px, 92px); line-height: 1; letter-spacing: .09em; margin-right: -.09em; white-space: nowrap; }
 /* The title: STARS and COURSES at full size, the small words a quarter smaller. One line across the frame, or two on an upright screen. */
@@ -53,13 +53,18 @@ button:focus-visible { outline: 1px solid var(--line); outline-offset: 4px; }
 #title .name i { display: flex; align-items: baseline; gap: inherit; font-style: normal; transform: skewX(-10deg); }        /* the face has no italic of its own, so the line leans by hand */
 #title .name b, #title .name small { font-weight: 400; font-size: 1em; }
 #title .name small { font-size: .75em; }
-@media (orientation: portrait) { #title .name { flex-direction: column; align-items: center; gap: .1em; font-size: 15vw; } #title .name i { gap: .21em; } }
-@media (max-height: 480px) { #title { gap: 13px; } }
-.go { font-size: clamp(10px, .5vmin + 8px, 13px); letter-spacing: .34em; margin-right: -.34em; color: var(--dim); }
-[data-state=title] .go { color: rgba(var(--tint), .9); animation: breathe 4.5s ease-in-out infinite; }
-@keyframes breathe { 50% { opacity: .74; } }
+@media (orientation: portrait) { #title .name { flex-direction: column; align-items: center; gap: .1em; font-size: 15vw; } #title .name i { gap: .21em; } #title .name small { position: relative; top: -.286em; } }        /* there the small words hang from the top of the large ones */
+/* The way in looks like a button and leans like the title, but the whole screen takes the tap. */
+.go { --tall: clamp(44px, 2vmin + 34px, 58px); isolation: isolate; display: block; height: var(--tall); line-height: calc(var(--tall) + .36em); padding: 0 2.3em 0 2.64em; font-size: clamp(11px, .5vmin + 8.5px, 14px); letter-spacing: .34em; white-space: nowrap; color: var(--ink); }
+.go::before { content: ""; position: absolute; z-index: -1; inset: 0; border: 1px solid rgba(var(--tint), .72); border-radius: 3px; background: linear-gradient(rgba(var(--tint), .17), rgba(var(--tint), .07)), rgba(4, 8, 10, .42); box-shadow: 0 0 16px rgba(var(--tint), .2), inset 0 0 12px rgba(var(--tint), .1); transform: skewX(-10deg); transition: opacity .5s, background-color .2s, border-color .2s, box-shadow .2s; }
+.go.typed:not(:has(.seen))::before { opacity: 0; }        /* the frame comes up with the first letter */
+@media (hover: hover) { .go:hover::before { background-color: rgba(var(--tint), .22); border-color: var(--ink); box-shadow: 0 0 22px rgba(var(--tint), .38), inset 0 0 12px rgba(var(--tint), .16); } }
+#title:active .go::before, #resume:active .go::before { background-color: rgba(var(--tint), .34); border-color: var(--ink); }
+@media (max-height: 480px) { #title, #resume { gap: 11px; padding-bottom: var(--bottom); } .go { --tall: 38px; } }
+[data-state=title] .go { animation: breathe 4.5s ease-in-out infinite; }
+@keyframes breathe { 50% { opacity: .8; } }
 #title:focus-visible, #resume:focus-visible { outline: none; }
-#title:focus-visible .go, #resume:focus-visible .go { text-decoration: underline; text-underline-offset: 5px; text-decoration-thickness: 1px; }
+#title:focus-visible .go::before, #resume:focus-visible .go::before { border-color: var(--ink); box-shadow: 0 0 0 3px rgba(var(--tint), .3), 0 0 22px rgba(var(--tint), .38); }
 
 #hud { inset: 0; text-shadow: var(--halo); }
 #read { position: absolute; left: var(--left); top: var(--top); display: flex; align-items: baseline; gap: 26px; font-size: 10px; color: var(--dim); white-space: nowrap; line-height: 20px; }
