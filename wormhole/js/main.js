@@ -56,7 +56,7 @@ async function boot() {
   }
   addEventListener('resize', resize); resize();
 
-  const shift = new THREE.Vector3(), HEADLIGHT = 30000;
+  const shift = new THREE.Vector3(), HEADLIGHT = 30000, nod = new THREE.Quaternion(), RIGHT = new THREE.Vector3(1, 0, 0), LIFT = () => (innerHeight < 480 ? 0.145 : 0.1); let lift = LIFT();
   function apply() {
     const s = flight.state, c = s.camera;
     camera.position.set(...c.pos); camera.quaternion.set(...c.quat);
@@ -89,8 +89,13 @@ async function boot() {
     gloom = inside ? 1 : THREE.MathUtils.clamp(gloom + (dark ? dt / 1.6 : -dt / 2.2), 0, 1);
     const s = flight.state.ship; s.lights += ((gloom > 0.7 ? 1 : 0) - s.lights) * (1 - Math.exp(-dt / 0.3));
   }
+  // Over the title the camera looks a little lower, which lifts the ship and its engines clear of the words.
+  function raise(dt, c) {
+    lift += ((ui.titled ? LIFT() : 0) - lift) * (1 - Math.exp(-dt / 0.35)); if (lift < 1e-4) { lift = 0; return; }
+    c.quat = camera.quaternion.set(...c.quat).multiply(nod.setFromAxisAngle(RIGHT, -lift)).toArray();
+  }
   function step(dt, input) {
-    time += dt; const s = flight.step(dt, input ?? {}); apply(); headlights(dt, places[s.camera.place] ?? made[0]);
+    time += dt; const s = flight.step(dt, input ?? {}); raise(dt, s.camera); apply(); headlights(dt, places[s.camera.place] ?? made[0]);
     for (const e of s.events) if (e.type === 'gate') places[e.place]?.gates.passed?.(e.index);
   }
 

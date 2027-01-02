@@ -9,10 +9,12 @@ export function createTyper(heard, calm) {
 
   return {
     // All letters take their places at once but stay unseen, so that a centred line does not wander while it is written.
-    write(node, words, { delay = 0, done = null } = {}) {
+    // `into` splits a line over several elements, one for each word, such as a title whose words differ in size.
+    write(node, words, { delay = 0, done = null, into = null } = {}) {
       drop((j) => j.node === node); node.setAttribute('role', 'img'); node.setAttribute('aria-label', words);
-      const cells = [...words].map((ch) => { const c = document.createElement('span'); c.textContent = ch; return c; }), job = { node, cells, delay, done, i: 0, rest: CURSOR };
-      node.classList.add('typed'); node.replaceChildren(...cells);
+      const spell = (text) => [...text].map((ch) => { const c = document.createElement('span'); c.textContent = ch; return c; }), rows = into ? words.split(' ').map(spell) : [spell(words)];
+      const cells = rows.flat(), job = { node, cells, delay, done, i: 0, rest: CURSOR, starts: new Set(rows.map((r) => r[0])) };
+      node.classList.add('typed'); rows.forEach((r, i) => (into?.[i] ?? node).replaceChildren(...r));
       if (calm()) { settle(job); done?.(); } else queue.push(job);
     },
     finish(node) { drop((j) => !node || j.node === node); },
@@ -24,7 +26,7 @@ export function createTyper(heard, calm) {
       wait -= dt; let fresh = false;
       while (wait <= 0 && job.i < job.cells.length) {
         const cell = job.cells[job.i], gap = cell.textContent === ' '; job.cells[job.i - 1]?.classList.remove('at'); cell.classList.add('seen', 'at'); job.i++;
-        fresh ||= !gap; wait += PACE * (0.72 + 0.56 * chance()) * (gap ? 1.7 : 1);
+        fresh ||= !gap; wait += PACE * (0.72 + 0.56 * chance()) * (gap || job.starts.has(job.cells[job.i]) ? 1.7 : 1);
       }
       if (fresh) heard('letter');
       if (job.i === job.cells.length) { queue.shift(); resting.push(job); wait = 3 * PACE; heard('end'); job.done?.(); }

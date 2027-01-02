@@ -41,15 +41,20 @@ button:focus-visible { outline: 1px solid var(--line); outline-offset: 4px; }
 #load { left: 50%; top: 50%; width: 132px; margin-left: -66px; height: 1px; background: rgba(var(--tint), .18); overflow: hidden; }
 #load i { position: absolute; inset: 0; background: var(--ink); transform-origin: 0 0; transform: scaleX(0); transition: transform .9s ease-out; }
 
-/* Title and pause: two quiet lines low in the frame, under the ship. */
+/* Title and pause: centred low in the frame, under the ship. */
 #title, #resume { inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 11px; padding: 0 24px calc(var(--bottom) + 5vh); text-shadow: var(--halo); cursor: pointer; }
 #title::before { content: ""; position: absolute; inset: auto 0 0; height: 36%; background: linear-gradient(transparent, rgba(0, 0, 0, .5)); }
-@media (orientation: landscape) {        /* beside the ship rather than under it */
-  #title, #resume { align-items: flex-start; padding: 0 calc(var(--right) + 2.5vw) calc(var(--bottom) + 3.5vh) calc(var(--left) + 2.5vw); }
-  #title::before { inset: auto 40% 0 0; height: 52%; background: radial-gradient(120% 100% at 0 100%, rgba(0, 0, 0, .55), transparent 70%); }
-}
+@media (orientation: landscape) { #title, #resume { padding-bottom: calc(var(--bottom) + 3vh); } }
 #title > *, #resume > * { position: relative; }
 .name { font-size: clamp(38px, 7.5vmin + 14px, 92px); line-height: 1; letter-spacing: .09em; margin-right: -.09em; white-space: nowrap; }
+/* The title: STARS and COURSES at full size, the small words a quarter smaller. One line across the frame, or two on an upright screen. */
+#title { gap: 22px; }
+#title .name { display: flex; justify-content: center; align-items: baseline; gap: .25em; font-size: min(6.95vw, 13vh); letter-spacing: 0; margin: 0; }
+#title .name i { display: flex; align-items: baseline; gap: inherit; font-style: normal; transform: skewX(-10deg); }        /* the face has no italic of its own, so the line leans by hand */
+#title .name b, #title .name small { font-weight: 400; font-size: 1em; }
+#title .name small { font-size: .75em; }
+@media (orientation: portrait) { #title .name { flex-direction: column; align-items: center; gap: .1em; font-size: 15vw; } #title .name i { gap: .25em; } }
+@media (max-height: 480px) { #title { gap: 13px; } }
 .go { font-size: clamp(10px, .5vmin + 8px, 13px); letter-spacing: .34em; margin-right: -.34em; color: var(--dim); }
 [data-state=title] .go { color: rgba(var(--tint), .9); animation: breathe 4.5s ease-in-out infinite; }
 @keyframes breathe { 50% { opacity: .74; } }

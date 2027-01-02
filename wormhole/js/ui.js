@@ -14,7 +14,7 @@ const REACH = 56;                           // stick travel in CSS px
 export function createUI({ canvas, phone, audio, typed = (kind) => audio.letter(kind) }) {
   const el = Object.fromEntries(['load', 'title', 'hud', 'read', 'speed', 'range', 'unit', 'pips', 'place', 'hint', 'mark', 'stick', 'boost', 'brake', 'leave', 'resume', 'sound', 'credits', 'note'].map((id) => [id, $(id)]));
   const still = matchMedia('(prefers-reduced-motion: reduce)'), bar = el.load.firstElementChild, knob = el.stick.firstElementChild, pips = [...el.pips.children];
-  const [name, call] = el.title.children, typer = createTyper(typed, () => still.matches);
+  const [name, call] = el.title.children, words = [...name.querySelectorAll('b, small')], title = words.map((w) => w.textContent).join(' '), typer = createTyper(typed, () => still.matches);
   const held = new Set(), touch = { boost: null, brake: null }, stick = { id: null, x0: 0, y0: 0, x: 0, y: 0 }, keys = { x: 0, y: 0 };
   let state = 'loading', flight = null, moved = false, done = 0, dip = 0, tick = 0, hintFor = 0, edge = null, padWas = false, turned = false, naming = 0, advice = '', night = 0;
 
@@ -44,7 +44,7 @@ export function createUI({ canvas, phone, audio, typed = (kind) => audio.letter(
     night += Math.max(-dt / 1.4, Math.min(dt / 1.4, goal - night)); night = Math.max(0, Math.min(1, night));
     if (night !== was) body.style.setProperty('--tint', DAY.map((v, i) => Math.round(v + (NIGHT[i] - v) * night)).join(', '));
   }
-  function greet() { typer.finish(); typer.write(name, name.textContent, { delay: 1.1 }); typer.write(call, call.textContent); }
+  function greet() { typer.finish(); typer.write(name, title, { delay: 1.1, into: words }); typer.write(call, call.textContent); }
   function announce(place, delay = 0) { naming = Infinity; const [big, fact] = el.place.children; fact.replaceChildren(); el.place.classList.add('on'); typer.write(big, PLACES[place].name.replace(/'/, '’'), { delay }); typer.write(fact, SUN[place], { done: () => { naming = 3.2; } }); }
   function takeOver() {
     letGo(); go('fly'); moved = turned = false; hintFor = 9; edge = null; typer.finish(); el.hint.classList.remove('on'); announce(flight.state.shipPlace, 0.5);
@@ -116,6 +116,7 @@ export function createUI({ canvas, phone, audio, typed = (kind) => audio.letter(
   function say(message) { text(el.note.firstElementChild, message); go('note'); }
 
   return {
+    get titled() { return state === 'title'; },
     get paused() { return state === 'pause' || state === 'note'; },
     connect(f) { flight = f; },
     progress(part) { done = Math.max(done, part || 0); bar.style.transform = `scaleX(${done})`; },
