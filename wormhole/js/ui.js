@@ -2,6 +2,7 @@
 import { PLACES } from './config.js';
 import { GATES, MOUTHS } from './track.js';
 import { createTyper } from './typer.js';
+import { createLevels } from './levels.js';
 
 const DAY = [194, 234, 206], NIGHT = [250, 190, 128], light = (s) => (s.sunLevel ?? 1) * (1 - (s.enclosed ?? 0));
 
@@ -11,14 +12,15 @@ const $ = (id) => document.getElementById(id), body = document.body, clamp = (v)
 const KEYS = { ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right', ArrowUp: 'up', KeyW: 'up', ArrowDown: 'down', KeyS: 'down', Space: 'boost', ShiftLeft: 'brake', ShiftRight: 'brake' };
 const REACH = 56;                           // stick travel in CSS px
 
-export function createUI({ canvas, phone, audio, typed = (kind) => audio.letter(kind) }) {
+export function createUI({ canvas, phone, audio, haptics = null, typed = (kind) => audio.letter(kind) }) {
   const el = Object.fromEntries(['load', 'title', 'hud', 'read', 'speed', 'range', 'unit', 'pips', 'place', 'hint', 'mark', 'stick', 'boost', 'brake', 'leave', 'resume', 'sound', 'credits', 'note'].map((id) => [id, $(id)]));
   const still = matchMedia('(prefers-reduced-motion: reduce)'), bar = el.load.firstElementChild, knob = el.stick.firstElementChild, pips = [...el.pips.children];
   const [name, call] = el.title.children, words = [...name.querySelectorAll('b, small')], title = words.map((w) => w.textContent).join(' '), typer = createTyper(typed, () => still.matches);
   const held = new Set(), touch = { boost: null, brake: null }, stick = { id: null, x0: 0, y0: 0, x: 0, y: 0 }, keys = { x: 0, y: 0 };
   let state = 'loading', flight = null, moved = false, done = 0, dip = 0, tick = 0, hintFor = 0, edge = null, padWas = false, turned = false, naming = 0, advice = '', night = 0;
 
-  const go = (next) => { state = next; body.dataset.state = next; audio.pause(next === 'pause' || next === 'note'); };
+  // The flight never runs under the open sound panel, whatever asked it to start: it waits, held, and flies on when the panel closes.
+  const go = (next) => { if (next === 'fly' && levels.open) { back = 'fly'; next = 'pause'; } state = next; body.dataset.state = next; hear(); };
   const touchy = (on) => { body.classList.toggle('touch', on); typer.finish(call); call.textContent = on ? 'Tap to fly' : 'Click to fly'; el.resume.lastElementChild.textContent = on ? 'Tap to continue' : 'Click to continue'; };
   const text = (node, v) => { if (node.textContent !== v) node.textContent = v; };
   // Every figure sits in a cell of its own, because the digits differ in width and a running number would jitter.
@@ -27,8 +29,18 @@ export function createUI({ canvas, phone, audio, typed = (kind) => audio.letter(
     while (node.children.length > v.length) node.lastChild.remove();
     for (let i = 0; i < v.length; i++) { const cell = node.children[i] ?? node.appendChild(document.createElement('i')); text(cell, v[i]); cell.className = v[i] === '.' ? 'dot' : ''; }
   }
-  const showSound = () => el.sound.setAttribute('aria-pressed', audio.muted), hush = () => { audio.mute(!audio.muted); if (!audio.muted) audio.unlock(); showSound(); };
-  touchy(phone); showSound();
+  const hush = () => { audio.mute(!audio.muted); if (!audio.muted) audio.unlock(); levels.sync(); };
+  touchy(phone);
+
+  // The sound panel. Opened in flight it stops the flight where it is, so that nobody hits anything while looking away, but the sound
+  // plays on, so that every change can be heard; closing it flies on. Over the title and the pause screen it simply comes and goes.
+  let back = null;
+  const hear = () => audio.pause((state === 'pause' && !levels.open) || state === 'note');
+  const levels = createLevels({ audio, haptics, button: el.sound, shown(open) {
+    el.sound.toggleAttribute('data-in-flight', open && state === 'fly');
+    if (open) { back = state; if (state === 'fly') { letGo(); go('pause'); } else hear(); return; }
+    const to = back; back = null; if (to === 'fly' && state === 'pause') { letGo(); go('fly'); document.activeElement?.blur(); } else hear();
+  } });
 
   function letGo() {
     held.clear(); stick.id = touch.boost = touch.brake = null; stick.x = stick.y = keys.x = keys.y = 0;
@@ -59,7 +71,7 @@ export function createUI({ canvas, phone, audio, typed = (kind) => audio.letter(
   const restart = () => through(() => { flight.place(); takeOver(); });
   const leave = () => through(() => { letGo(); flight.reset(); go('title'); greet(); });
   const resume = () => { if (state === 'pause') { letGo(); go('fly'); } };
-  const pause = () => { letGo(); if (state === 'fly') go('pause'); };
+  const pause = () => { letGo(); if (state === 'fly') go('pause'); if (back === 'fly') back = 'pause'; };
 
   // ---------------------------------------------------------------- touch and mouse
   const inFlight = (e) => state === 'fly' && e.button <= 0;
@@ -83,7 +95,6 @@ export function createUI({ canvas, phone, audio, typed = (kind) => audio.letter(
   }
   addEventListener('pointerdown', (e) => { if (e.pointerType === 'touch' !== body.classList.contains('touch')) touchy(e.pointerType === 'touch'); }, true);
   el.title.addEventListener('click', start); el.resume.addEventListener('click', resume); el.leave.addEventListener('click', leave);
-  el.sound.addEventListener('click', (e) => { hush(); if (e.detail) el.sound.blur(); });              // or Space would press it again in flight
   el.note.lastElementChild.addEventListener('click', () => location.reload());
 
   // No scrolling, pinching, double-tap zoom, long-press menu or edge swipe while flying.
@@ -93,6 +104,7 @@ export function createUI({ canvas, phone, audio, typed = (kind) => audio.letter(
 
   // ---------------------------------------------------------------- keyboard, gamepad, leaving the page
   addEventListener('keydown', (e) => {
+    if (levels.open) return levels.key(e);
     if (e.metaKey || e.ctrlKey || e.altKey || ((e.target === el.sound || e.target === el.credits) && /^(Space|Enter)$/.test(e.code))) return;
     const k = KEYS[e.code]; if (k || e.code === 'Escape') e.preventDefault();
     if (e.repeat) return;
@@ -109,15 +121,17 @@ export function createUI({ canvas, phone, audio, typed = (kind) => audio.letter(
   const dead = (v) => (Math.abs(v) < 0.12 ? 0 : (v - Math.sign(v) * 0.12) / 0.88);
   function pad() {
     const p = [...(navigator.getGamepads?.() ?? [])].find((g) => g?.connected && g.mapping === 'standard'); if (!p) return null;
-    const on = (i) => p.buttons[i]?.value > 0.3, press = on(0) || on(9); if (press && !padWas) { if (state === 'title') start(); else resume(); } padWas = press;
+    const on = (i) => p.buttons[i]?.value > 0.3, press = on(0) || on(9); if (press && !padWas) { if (levels.open) levels.close(); else if (state === 'title') start(); else resume(); } padWas = press;
     return { x: dead(p.axes[0]), y: -dead(p.axes[1]), boost: on(7) || (on(0) && state === 'fly'), brake: on(6) || on(1) };
   }
 
-  function say(message) { text(el.note.firstElementChild, message); go('note'); }
+  function say(message) { back = null; levels.close(); text(el.note.firstElementChild, message); go('note'); }        // straight to the note, not through flight
 
   return {
     get titled() { return state === 'title'; },
     get paused() { return state === 'pause' || state === 'note'; },
+    get hearing() { return levels.open; },                  // paused, but the sound should play on
+    levels,
     connect(f) { flight = f; },
     progress(part) { done = Math.max(done, part || 0); bar.style.transform = `scaleX(${done})`; },
     ready() { bar.style.transform = 'scaleX(1)'; go('title'); greet(); },

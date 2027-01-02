@@ -1,11 +1,12 @@
 // The three paths sound can take to the pilot's ears, the one room they share, and the limiter they meet in.
 //   engine   loops of engines and what they shake > low-pass that opens under boost > given two sides > hull
 //   hull     and everything that knocks at it ----+
-//   cabin    ------------------------------------ + > glue > tape > master (mute, pause) > limiter
+//   cabin    ------------------------------------ + > glue > tape > effects level > master (mute, pause) > limiter
 //   headset  ------------------------------------ +
 //            each also, by its distance, > the room > glue
 //   headset is made of: radio > level riding > drop-outs > saturation > narrow band > tone > tape delay;  onboard tones join at the saturation
-//   music    somebody else's, past all of this, straight into master
+//   music    somebody else's, past all of this, through its own level straight into master
+// The two levels are the player's, from the sound panel. They sit after everything that shapes the sound, so they change how loud it is and nothing else.
 import { dB, follow, makeup, roomBuffer, softClip, wideBuffer, wobbleBuffer } from './audio_dsp.js';
 
 const CEILING = 0.8;                                     // the clip's ceiling; leaves room for the peaks between samples
@@ -25,9 +26,10 @@ export function createChain(ctx, seed) {
   const loop = (buffer) => { const s = node('BufferSource', { buffer, loop: true }); s.start(0); return s; };
 
   const master = node('Gain', { gain: 0 }, 2), music = node('Gain', { gain: 1 }, 2), limiter = node('DynamicsCompressor', LIMIT), clip = node('WaveShaper', { curve: softClip(CEILING, 0.6, 1 / makeup(LIMIT)) });
-  line(master, limiter, clip, ctx.destination); music.connect(master);
+  const own = { music: node('Gain', { gain: 1 }, 2), effects: node('Gain', { gain: 1 }, 2) };
+  line(master, limiter, clip, ctx.destination); line(music, own.music, master);
   const bus = node('DynamicsCompressor', GLUE, 2), tape = node('WaveShaper', { curve: softClip(0.92, 0.22, 1 / makeup(GLUE)) });
-  line(bus, tape, master);
+  line(bus, tape, own.effects, master);
 
   const room = node('Convolver', { normalize: false, buffer: roomBuffer(ctx, seed + 1) }, 1), back = node('Gain', { gain: 1 }, 2); line(room, back, bus);
   const path = (name, channels) => { const out = node('Gain', { gain: 1 }, channels), send = node('Gain', { gain: SEND[name] }, 1); out.connect(bus); line(out, send, room); return out; };
@@ -46,7 +48,7 @@ export function createChain(ctx, seed) {
   line(band, level, lag, hiss.gain); line(hiss, tone);
 
   return {
-    count, bus, music, engine, hull, cabin, radio, onboard: warm, channel: hiss,
+    count, bus, music, engine, hull, cabin, radio, onboard: warm, channel: hiss, own: { music: own.music.gain, effects: own.effects.gain },
     set: {
       master: follow(master.gain, 0), music: follow(music.gain, 1), hull: follow(hull.gain, 1), open: follow(engine.frequency, 900), cabin: follow(cabin.gain, 1), room: follow(back.gain, 1),
       headset: follow(headset.gain, 1), tone: follow(tone.frequency, 3400), wobble: follow(wobble.gain, 0.001), hiss: follow(hiss.gain, 0),

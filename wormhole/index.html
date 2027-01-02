@@ -15,6 +15,7 @@
 <link rel="preload" href="assets/font/testimony.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="assets/font/tall.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="css/style.css">
+<link rel="stylesheet" href="css/levels.css">
 <script type="importmap">{ "imports": { "three": "./vendor/three/three.module.min.js", "three/addons/": "./vendor/three/addons/" } }</script>
 </head>
 <body data-state="loading">
@@ -41,7 +42,15 @@
 
 <button id="resume" type="button"><span class="name">Paused</span><span class="go">Tap to continue</span></button>
 <a id="credits" href="credits.html" target="_blank" rel="noopener">Credits</a>
-<button id="sound" type="button" aria-label="Mute sound" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5V14.5H7.5L12 18.5V5.5L7.5 9.5Z"/><path class="on" d="M15 9.2A4 4 0 0 1 15 14.8M17.6 6.6A7.6 7.6 0 0 1 17.6 17.4"/><path class="off" d="M15.5 9.5 20.5 14.5M20.5 9.5 15.5 14.5"/></svg></button>
+<button id="sound" type="button" aria-label="Sound" aria-haspopup="dialog" aria-expanded="false" aria-controls="levels"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5V14.5H7.5L12 18.5V5.5L7.5 9.5Z"/><path class="on" d="M15 9.2A4 4 0 0 1 15 14.8M17.6 6.6A7.6 7.6 0 0 1 17.6 17.4"/><path class="off" d="M15.5 9.5 20.5 14.5M20.5 9.5 15.5 14.5"/></svg></button>
+<div id="levels">
+  <div class="card" role="dialog" aria-modal="true" aria-label="Sound">
+    <label class="row"><span class="tag">Music</span><input id="lv-music" type="range" min="0" max="100" step="1" value="100"><output for="lv-music" aria-hidden="true">100</output></label>
+    <label class="row"><span class="tag">Effects</span><input id="lv-effects" type="range" min="0" max="100" step="1" value="100"><output for="lv-effects" aria-hidden="true">100</output></label>
+    <label class="row" id="lv-shake" hidden><span class="tag">Vibration</span><input type="checkbox" role="switch" checked><output aria-hidden="true">On</output></label>
+    <button id="lv-mute" type="button" aria-pressed="false" aria-keyshortcuts="M">Mute all</button>
+  </div>
+</div>
 <div id="note" role="alert"><p></p><button type="button">Reload</button></div>
 
 <script>
