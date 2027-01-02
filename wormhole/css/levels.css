@@ -1,0 +1,40 @@
+/* The sound panel (js/levels.js), hung under the speaker button. Lettering as on the other displays, and a soft shade behind it rather than a box. */
+#levels { position: fixed; inset: 0; opacity: 0; visibility: hidden; transition: opacity .25s ease, visibility 0s .25s; }
+#levels.on { opacity: 1; visibility: visible; transition: opacity .25s ease; }
+@media (pointer: coarse) { #levels { cursor: pointer; } }          /* Safari on a phone only sends a click to something that looks clickable, and that click closes the panel */
+#sound[aria-expanded=true] { opacity: 1; }
+
+#levels .card {
+  position: absolute; right: calc(var(--right) - 2px); top: calc(var(--top) + 38px); width: min(340px, calc(100vw - var(--left) - var(--right)));
+  display: grid; grid-template-columns: max-content minmax(0, 1fr) 3.2em; column-gap: 14px; padding: 4px 0 2px 14px; cursor: default; text-shadow: var(--halo);
+}
+#levels .card::before { content: ""; position: absolute; z-index: -1; inset: -4px -8px -4px 0; border-radius: 26px; background: rgba(2, 4, 7, .46); box-shadow: 0 0 44px 24px rgba(2, 4, 7, .46); pointer-events: none; }
+#levels .row { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; align-items: center; min-height: 48px; cursor: pointer; }
+#levels .row[hidden] { display: none; }
+#levels .tag { font: 400 20px/1 Tall, "Avenir Next Condensed", "Arial Narrow", sans-serif; letter-spacing: .1em; color: var(--ink); }
+#levels .row:has(:focus-visible) .tag { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 5px; }
+#levels output { font-size: 11px; letter-spacing: .24em; margin-right: -.24em; text-align: right; color: var(--dim); white-space: nowrap; }
+
+/* A level: a thin line, bright up to the level and faint beyond it, and a small dark ring to hold. The whole row's height takes the finger. */
+#levels input[type=range] { -webkit-appearance: none; appearance: none; display: block; width: 100%; height: 44px; margin: 0; padding: 0; background: none; cursor: pointer; touch-action: none; }
+#levels input:focus { outline: none; }
+#levels input[type=range]::-webkit-slider-runnable-track { height: 1.3px; border: 0; background: linear-gradient(90deg, var(--ink) var(--at, 100%), rgba(var(--tint), .26) var(--at, 100%)); box-shadow: 0 0 5px rgba(var(--tint), .5), 0 0 2px rgba(0, 0, 0, .8); }
+#levels input[type=range]::-moz-range-track { height: 1.3px; border: 0; background: rgba(var(--tint), .26); box-shadow: 0 0 5px rgba(var(--tint), .5), 0 0 2px rgba(0, 0, 0, .8); }
+#levels input[type=range]::-moz-range-progress { height: 1.3px; background: var(--ink); }
+#levels input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; appearance: none; box-sizing: border-box; width: 18px; height: 18px; margin-top: -8.35px; border: 1.4px solid var(--ink); border-radius: 50%; background: rgb(5, 8, 12); box-shadow: 0 0 6px rgba(var(--tint), .6), 0 0 2px rgba(0, 0, 0, .8); }
+#levels input[type=range]::-moz-range-thumb { box-sizing: border-box; width: 18px; height: 18px; border: 1.4px solid var(--ink); border-radius: 50%; background: rgb(5, 8, 12); box-shadow: 0 0 6px rgba(var(--tint), .6), 0 0 2px rgba(0, 0, 0, .8); }
+#levels input[type=range]:active::-webkit-slider-thumb { background: rgba(var(--tint), .45); }
+#levels input[type=range]:active::-moz-range-thumb { background: rgba(var(--tint), .45); }
+#levels input[type=range]:focus-visible::-webkit-slider-thumb { background: var(--ink); box-shadow: 0 0 0 5px rgba(var(--tint), .2), 0 0 12px rgba(var(--tint), .85); }
+#levels input[type=range]:focus-visible::-moz-range-thumb { background: var(--ink); box-shadow: 0 0 0 5px rgba(var(--tint), .2), 0 0 12px rgba(var(--tint), .85); }
+
+/* The vibration switch: an outlined pill with its dot at the left when off, lit at the right when on. */
+#levels input[type=checkbox] {
+  -webkit-appearance: none; appearance: none; justify-self: start; width: 40px; height: 22px; margin: 0; border: 1.3px solid var(--line); border-radius: 11px; cursor: pointer;
+  background: radial-gradient(circle at 10px 50%, rgba(var(--tint), .5) 5px, transparent 6px) rgba(5, 8, 12, .6); box-shadow: 0 0 5px rgba(var(--tint), .3), 0 0 2px rgba(0, 0, 0, .7);
+}
+#levels input[type=checkbox]:checked { border-color: var(--ink); background: radial-gradient(circle at calc(100% - 10px) 50%, var(--ink) 5.5px, transparent 6.5px) rgba(var(--tint), .2); }
+#levels input[type=checkbox]:focus-visible { box-shadow: 0 0 0 5px rgba(var(--tint), .2), 0 0 12px rgba(var(--tint), .85); }
+
+#lv-mute { grid-column: 1 / -1; justify-self: start; min-height: 44px; margin: 6px 0 6px; padding: 0 18px 0 calc(18px + .24em); border: 1px solid var(--line); border-radius: 22px; font-size: 10px; color: var(--dim); transition: background .15s, border-color .15s, color .15s; }
+#lv-mute[aria-pressed=true] { color: var(--ink); border-color: var(--ink); background: rgba(var(--tint), .2); }

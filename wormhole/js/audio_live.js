@@ -6,15 +6,15 @@ import { createChain } from './audio_chain.js';
 import { createVoices } from './audio_voices.js';
 import { createScene } from './audio_scene.js';
 import { PLACES, belonging, everything, shared } from './audio_mix.js';
-import { WAITS, memory } from './audio.js';
+import { WAITS, memory, taper } from './audio.js';
 
-const TOUCHES = ['pointerup', 'touchend', 'keydown', 'click'], AHEAD = 0.012, FADE = 0.05;
+const TOUCHES = ['pointerup', 'touchend', 'keydown', 'click'], AHEAD = 0.012, FADE = 0.05, TURN = 0.035;     // TURN: time constant of a change of the player's levels, quick but without a click
 const call = (ctx, what) => { try { return Promise.resolve(ctx[what]()).catch(() => {}); } catch { return Promise.resolve(); } };
 
-export function createLive({ base = new URL('../assets/audio/', import.meta.url).href, context = null } = {}) {
+export function createLive({ base = new URL('../assets/audio/', import.meta.url).href, context = null, levels = {} } = {}) {
   const offline = typeof context?.startRendering === 'function', Context = globalThis.AudioContext ?? globalThis.webkitAudioContext, page = globalThis.document;
   const rnd = chance(offline ? 20271 : Math.random() * 2 ** 32), bank = createBank(base), seed = offline ? 11 : Math.floor(rnd.next() * 1e6);
-  const waiting = [];
+  const waiting = [], own = { music: taper(levels.music ?? 100), effects: taper(levels.effects ?? 100) };       // the player's levels as gains, kept for a chain not built yet
   let ctx = null, chain = null, voices = null, scene = null, timer = 0, retry = 0, misses = 0, armed = false, clock = 0, ready = null, asleep = false, failed = false, written = -1;
   let touched = offline, asked = false, paused = false, hidden = !offline && !!page?.hidden, muted = !offline && memory.muted, gone = false;
 
@@ -42,6 +42,7 @@ export function createLive({ base = new URL('../assets/audio/', import.meta.url)
   function build(c) {
     ctx = c;
     chain = createChain(ctx, seed); voices = createVoices(ctx, bank, chain, rnd); scene = createScene({ chain, voices, rnd, wantPlace });
+    for (const k in own) chain.own[k].value = own[k];
     for (const fn of waiting.splice(0)) tell(fn);
   }
   const tell = (fn) => { try { fn(); } catch (e) { console.error(e); } };
@@ -82,6 +83,11 @@ export function createLive({ base = new URL('../assets/audio/', import.meta.url)
     },
     pause(on = true) { paused = !!on; sync(); },
     mute(on = true) { muted = !!on; if (!muted) { if (touched) begin(); if (asked) load(); } sync(); },
+    // A new level glides there from wherever the old one is, so that a slider dragged to and fro never clicks.
+    setLevel(which, v, at) {
+      if (!Object.hasOwn(own, which) || !Number.isFinite(v) || taper(v) === own[which]) return; own[which] = taper(v); if (!chain || gone) return;
+      chain.own[which].setTargetAtTime(own[which], Number.isFinite(at) ? Math.max(0, at) : offline ? clock : ctx.currentTime, TURN);
+    },
     get muted() { return muted; }, get context() { return ctx; }, get music() { return chain?.music ?? null; },
     onready(fn) { if (gone || typeof fn !== 'function') return; if (chain) tell(fn); else waiting.push(fn); },
     stats() {

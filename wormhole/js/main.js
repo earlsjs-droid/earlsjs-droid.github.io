@@ -13,13 +13,15 @@ import { mouthInView } from './throat.js';
 import { createUI } from './ui.js';
 import { createAudio } from './audio.js';
 import { createMusic } from './music.js';
+import { createHaptics } from './haptics.js';
 
 const P = new URLSearchParams(location.search), MANUAL = P.has('manual');
 const phone = matchMedia('(pointer: coarse)').matches;
 const tier = TIERS[P.has('q') ? Math.min(2, Math.max(0, +P.get('q') || 0)) : phone ? 1 : 2];
 const canvas = document.getElementById('view');
-const audio = createAudio(), music = createMusic(), ui = createUI({ canvas, phone, audio }); music.attach(audio);
-const wh = window.__wh = { isReady: false, tier, MANUAL };
+const haptics = createHaptics({ phone });
+const audio = createAudio(), music = createMusic(), ui = createUI({ canvas, phone, audio, haptics }); music.attach(audio);
+const wh = window.__wh = { isReady: false, tier, MANUAL, haptics };
 
 // Lets the page paint before the next long stretch of work; a timer, because frames stand still in a hidden tab.
 const breathe = (part) => { ui.progress(part); return new Promise((go) => setTimeout(go, 30)); };
@@ -132,9 +134,10 @@ async function boot() {
   let last = performance.now(), slow = 0, fast = 0, still = false; addEventListener('resize', () => { still = false; });
   renderer.setAnimationLoop((now) => {
     const dt = Math.max(0, Math.min(0.05, (now - last) / 1000)), input = ui.input(dt); last = now;
-    if (ui.paused && still) return;                                                    // nothing moves: leave the picture standing
+    if (ui.paused && still) { if (ui.hearing) listen(0); return; }                    // nothing moves: leave the picture standing, but let the sound play on under the sound panel
     still = ui.paused; const run = still ? 0 : dt;
     step(run, input); draw(run); ui.update(Object.assign(flight.state, { sunLevel: places[flight.state.camera.place].sunLevel, enclosed: heard.enclosed }), run, camera.fov); listen(run);
+    haptics.update(run, flight.state, input);
     // dynamic resolution: back off when frames run long, recover slowly
     if (dt > 1 / 45) { slow++; fast = 0; } else { fast++; slow = Math.max(0, slow - 0.5); }
     if (slow > 30 && scale > 0.55) { scale = Math.max(0.55, scale - 0.1); slow = 0; resize(); } else if (fast > 600 && scale < 1) { scale = Math.min(1, scale + 0.05); fast = 0; resize(); }

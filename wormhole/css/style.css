@@ -109,7 +109,7 @@ button:focus-visible { outline: 1px solid var(--line); outline-offset: 4px; }
 #sound svg { display: block; width: 24px; height: 24px; margin: 10px; fill: none; stroke: var(--ink); stroke-width: 1.3; stroke-linecap: round; stroke-linejoin: round; }
 [data-state=title] #sound, [data-state=fly] #sound, [data-state=pause] #sound { opacity: .8; visibility: visible; }
 .touch[data-state=fly] #sound { right: calc(var(--right) + 34px); }
-#sound[aria-pressed=true] .on, #sound[aria-pressed=false] .off { display: none; }
+#sound[data-quiet] .on, #sound:not([data-quiet]) .off { display: none; }
 #credits { position: fixed; right: calc(var(--right) - 12px); bottom: calc(var(--bottom) - 14px); padding: 14px 12px; font-size: 10px; letter-spacing: .24em; margin-right: -.24em; text-transform: uppercase; text-decoration: none; text-shadow: var(--halo); color: var(--dim); opacity: 0; visibility: hidden; transition: opacity .5s; }
 [data-state=title] #credits, [data-state=pause] #credits { opacity: .8; visibility: visible; }
 #credits:hover, #credits:focus-visible { opacity: 1; color: var(--ink); }
