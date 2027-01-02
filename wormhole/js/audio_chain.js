@@ -1,7 +1,7 @@
 // The three paths sound can take to the pilot's ears, the one room they share, and the limiter they meet in.
 //   engine   loops of engines and what they shake > low-pass that opens under boost > given two sides > hull
 //   hull     and everything that knocks at it ----+
-//   cabin    ------------------------------------ + > glue > tape > master (mute, pause) > limiter
+//   cabin    ------------------------------------ + > glue > tape > master (mute, pause) > thick > limiter
 //   headset  ------------------------------------ +
 //            each also, by its distance, > the room > glue
 //   headset is made of: radio > level riding > drop-outs > saturation > narrow band > tone > tape delay;  onboard tones join at the saturation
@@ -25,7 +25,9 @@ export function createChain(ctx, seed) {
   const loop = (buffer) => { const s = node('BufferSource', { buffer, loop: true }); s.start(0); return s; };
 
   const master = node('Gain', { gain: 0 }, 2), music = node('Gain', { gain: 1 }, 2), limiter = node('DynamicsCompressor', LIMIT), clip = node('WaveShaper', { curve: softClip(CEILING, 0.6, 1 / makeup(LIMIT)) });
-  line(master, limiter, clip, ctx.destination); music.connect(master);
+  // Slow motion near a throat: the air thickens. A low-pass that is exactly no filter at all while it stands at the top of its range.
+  const top = ctx.sampleRate / 2, thick = node('BiquadFilter', { type: 'lowpass', frequency: top, Q: -3.01 }, 2); let thickness = 0;
+  line(master, thick, limiter, clip, ctx.destination); music.connect(master);
   const bus = node('DynamicsCompressor', GLUE, 2), tape = node('WaveShaper', { curve: softClip(0.92, 0.22, 1 / makeup(GLUE)) });
   line(bus, tape, master);
 
@@ -50,6 +52,11 @@ export function createChain(ctx, seed) {
     set: {
       master: follow(master.gain, 0), music: follow(music.gain, 1), hull: follow(hull.gain, 1), open: follow(engine.frequency, 900), cabin: follow(cabin.gain, 1), room: follow(back.gain, 1),
       headset: follow(headset.gain, 1), tone: follow(tone.frequency, 3400), wobble: follow(wobble.gain, 0.001), hiss: follow(hiss.gain, 0),
+    },
+    // How thick the air is, 0 (not at all) to 1 (about 500 Hz and up are gone). Back at 0 the filter is set to the very top, where it is none.
+    thicken(amount, at) {
+      const k = Math.min(1, Math.max(0, amount)); if (Math.abs(k - thickness) < 0.01 && (k > 0 || thickness === 0)) return; thickness = k; const f = thick.frequency; f.cancelScheduledValues(at);
+      if (k > 0) f.setTargetAtTime(top * (500 / top) ** k, at, 0.04); else { f.setTargetAtTime(top, at, 0.06); f.setValueAtTime(top, at + 0.5); }
     },
     // One short gap in the radio, written down whole.
     gap(at, seconds, depth) { drop.gain.setTargetAtTime(depth / ride, at, 0.004); drop.gain.setTargetAtTime(1 / ride, at + seconds, 0.011); },

@@ -5,7 +5,7 @@ import { SOUNDS } from './audio_mix.js';
 const MOST = 18, TAIL = 0.03;
 
 export function createVoices(ctx, bank, chain, rnd) {
-  const shots = [], loops = new Set(), last = {}; let played = 0;
+  const shots = [], loops = new Set(), last = {}; let played = 0, pace = 1;          // pace: how fast time runs, near a throat less than 1; every tape runs that much slower
   const pick = (role, usable) => {
     const names = (SOUNDS[role]?.names ?? []).filter(usable); if (!names.length) return null;
     const fresh = names.length > 1 ? names.filter((n) => n !== last[role]) : names; return (last[role] = rnd.pick(fresh));
@@ -18,7 +18,7 @@ export function createVoices(ctx, bank, chain, rnd) {
     const def = SOUNDS[role]; if (!def || !(gain > 0.002)) return null;
     sweep(at); if (shots.length >= MOST + 4 * rank || shots.filter((s) => s.role === role).length >= most) return null;
     const clip = bank.clip(pick(role, bank.ready)); if (!clip) return null;
-    const loud = gain * clip.gain * dB(def.db), speed = clamp(rate, 0.25, 4), source = ctx.createBufferSource(), level = ctx.createGain(), chainOf = [source, level], length = hold || clip.len / speed;
+    const loud = gain * clip.gain * dB(def.db), speed = clamp(rate * pace, 0.25, 4), source = ctx.createBufferSource(), level = ctx.createGain(), chainOf = [source, level], length = hold || clip.len / speed;
     source.buffer = clip.buffer; source.playbackRate.value = speed; level.gain.value = loud; source.connect(level);
     let end = level; if (Math.abs(pan) > 0.04 && ctx.createStereoPanner) { end = ctx.createStereoPanner(); end.pan.value = clamp(pan, -1, 1); level.connect(end); chainOf.push(end); }
     for (const to of [def.into].flat()) end.connect(chain[to]);
@@ -37,8 +37,8 @@ export function createVoices(ctx, bank, chain, rnd) {
     const me = {
       role, get playing() { return !!live; }, get nodes() { return live?.nodes.length ?? 0; }, get name() { return live?.name ?? null; },
       set(gain, rate, at, tau = 0.08) {
-        const on = gain > (live ? 0.0005 : 0.002); if (!live) { if (!on || !start(at, clamp(rate, 0.05, 4))) return; }
-        live.gain.to(on ? gain * live.trim : 0, at, tau); live.rates.forEach((r, i) => r.to(clamp(rate, 0.05, 4) * copies[i], at, 0.05));
+        const on = gain > (live ? 0.0005 : 0.002), speed = clamp(rate * pace, 0.05, 4); if (!live) { if (!on || !start(at, speed)) return; }
+        live.gain.to(on ? gain * live.trim : 0, at, tau); live.rates.forEach((r, i) => r.to(speed * copies[i], at, 0.05));
         if (on) silentAt = Infinity; else if (silentAt === Infinity) silentAt = at; else if (at - silentAt > tau * 6) me.stop(at);
       },
       stop(at) { if (!live) return; const { sources, level, nodes } = live; level.gain.setTargetAtTime(0, at, 0.02); for (const s of sources) s.stop(at + 0.15); sources[0].onended = () => { for (const n of nodes) n.disconnect(); }; live = null; silentAt = Infinity; },
@@ -58,6 +58,7 @@ export function createVoices(ctx, bank, chain, rnd) {
 
   return {
     shot, loop,
+    pace(v) { pace = clamp(Number.isFinite(v) ? v : 1, 0.05, 1); },
     stats: (at) => { sweep(at); const on = [...loops].filter((l) => l.playing); return { loops: on.map((l) => l.name), loopNodes: on.reduce((n, l) => n + l.nodes, 0), shots: shots.length, played }; },
     stop(at) { for (const l of loops) l.stop(at); },
   };
