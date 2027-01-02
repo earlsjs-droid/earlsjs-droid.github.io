@@ -3,7 +3,8 @@
 //   const haptics = createHaptics({ phone });   haptics.update(dt, flight.state, input) every frame;   haptics.on = false
 // iPhones cannot take part. Safari has no Vibration API. Its switch control (<input type=checkbox switch>) ticks under a finger, and a hidden
 // one clicked from script used to tick too, but since January 2025 WebKit only allows that while a real tap is being handled (its bug
-// 285120), and these moments all come from the frame loop.
+// 285120). Almost all of these moments come from the frame loop; the one exception, boost, begins as a finger goes down on its button,
+// and by the web's rules for user activation a touch only counts when it lifts.
 const KEY = 'wormhole.haptics';
 const store = { get() { try { return localStorage.getItem(KEY) !== '0'; } catch { return true; } }, set(v) { try { localStorage.setItem(KEY, v ? '1' : '0'); } catch { /* private window */ } } };
 

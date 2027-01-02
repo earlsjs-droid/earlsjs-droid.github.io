@@ -19,7 +19,8 @@ export function createUI({ canvas, phone, audio, haptics = null, typed = (kind) 
   const held = new Set(), touch = { boost: null, brake: null }, stick = { id: null, x0: 0, y0: 0, x: 0, y: 0 }, keys = { x: 0, y: 0 };
   let state = 'loading', flight = null, moved = false, done = 0, dip = 0, tick = 0, hintFor = 0, edge = null, padWas = false, turned = false, naming = 0, advice = '', night = 0;
 
-  const go = (next) => { state = next; body.dataset.state = next; hear(); };
+  // The flight never runs under the open sound panel, whatever asked it to start: it waits, held, and flies on when the panel closes.
+  const go = (next) => { if (next === 'fly' && levels.open) { back = 'fly'; next = 'pause'; } state = next; body.dataset.state = next; hear(); };
   const touchy = (on) => { body.classList.toggle('touch', on); typer.finish(call); call.textContent = on ? 'Tap to fly' : 'Click to fly'; el.resume.lastElementChild.textContent = on ? 'Tap to continue' : 'Click to continue'; };
   const text = (node, v) => { if (node.textContent !== v) node.textContent = v; };
   // Every figure sits in a cell of its own, because the digits differ in width and a running number would jitter.
@@ -36,6 +37,7 @@ export function createUI({ canvas, phone, audio, haptics = null, typed = (kind) 
   let back = null;
   const hear = () => audio.pause((state === 'pause' && !levels.open) || state === 'note');
   const levels = createLevels({ audio, haptics, button: el.sound, shown(open) {
+    el.sound.toggleAttribute('data-in-flight', open && state === 'fly');
     if (open) { back = state; if (state === 'fly') { letGo(); go('pause'); } else hear(); return; }
     const to = back; back = null; if (to === 'fly' && state === 'pause') { letGo(); go('fly'); document.activeElement?.blur(); } else hear();
   } });

@@ -1,8 +1,9 @@
 /* The sound panel (js/levels.js), hung under the speaker button. Lettering as on the other displays, and a soft shade behind it rather than a box. */
-#levels { position: fixed; inset: 0; opacity: 0; visibility: hidden; transition: opacity .25s ease, visibility 0s .25s; }
-#levels.on { opacity: 1; visibility: visible; transition: opacity .25s ease; }
+#levels { position: fixed; inset: 0; opacity: 0; visibility: hidden; pointer-events: none; transition: opacity .25s ease, visibility 0s .25s; }
+#levels.on { opacity: 1; visibility: visible; pointer-events: auto; transition: opacity .25s ease; }         /* fading out, it lets the flight have every touch at once */
 @media (pointer: coarse) { #levels { cursor: pointer; } }          /* Safari on a phone only sends a click to something that looks clickable, and that click closes the panel */
 #sound[aria-expanded=true] { opacity: 1; }
+.touch #sound[data-in-flight] { right: calc(var(--right) + 34px); }     /* opened in flight on a touch screen, the speaker stays where the finger found it */
 
 #levels .card {
   position: absolute; right: calc(var(--right) - 2px); top: calc(var(--top) + 38px); width: min(340px, calc(100vw - var(--left) - var(--right)));
@@ -23,8 +24,8 @@
 #levels input[type=range]::-moz-range-progress { height: 1.3px; background: var(--ink); }
 #levels input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; appearance: none; box-sizing: border-box; width: 18px; height: 18px; margin-top: -8.35px; border: 1.4px solid var(--ink); border-radius: 50%; background: rgb(5, 8, 12); box-shadow: 0 0 6px rgba(var(--tint), .6), 0 0 2px rgba(0, 0, 0, .8); }
 #levels input[type=range]::-moz-range-thumb { box-sizing: border-box; width: 18px; height: 18px; border: 1.4px solid var(--ink); border-radius: 50%; background: rgb(5, 8, 12); box-shadow: 0 0 6px rgba(var(--tint), .6), 0 0 2px rgba(0, 0, 0, .8); }
-#levels input[type=range]:active::-webkit-slider-thumb { background: rgba(var(--tint), .45); }
-#levels input[type=range]:active::-moz-range-thumb { background: rgba(var(--tint), .45); }
+#levels input[type=range]:is(:active, [data-held])::-webkit-slider-thumb { background: rgba(var(--tint), .45); }        /* data-held: under a finger (js/levels.js) */
+#levels input[type=range]:is(:active, [data-held])::-moz-range-thumb { background: rgba(var(--tint), .45); }
 #levels input[type=range]:focus-visible::-webkit-slider-thumb { background: var(--ink); box-shadow: 0 0 0 5px rgba(var(--tint), .2), 0 0 12px rgba(var(--tint), .85); }
 #levels input[type=range]:focus-visible::-moz-range-thumb { background: var(--ink); box-shadow: 0 0 0 5px rgba(var(--tint), .2), 0 0 12px rgba(var(--tint), .85); }
 
@@ -35,6 +36,8 @@
 }
 #levels input[type=checkbox]:checked { border-color: var(--ink); background: radial-gradient(circle at calc(100% - 10px) 50%, var(--ink) 5.5px, transparent 6.5px) rgba(var(--tint), .2); }
 #levels input[type=checkbox]:focus-visible { box-shadow: 0 0 0 5px rgba(var(--tint), .2), 0 0 12px rgba(var(--tint), .85); }
+#lv-shake input, #lv-shake output { grid-area: 1 / 2; }                                                   /* On or Off beside its switch, not out at the far end */
+#lv-shake output { justify-self: start; margin-left: 54px; text-align: left; }
 
 #lv-mute { grid-column: 1 / -1; justify-self: start; min-height: 44px; margin: 6px 0 6px; padding: 0 18px 0 calc(18px + .24em); border: 1px solid var(--line); border-radius: 22px; font-size: 10px; color: var(--dim); transition: background .15s, border-color .15s, color .15s; }
 #lv-mute[aria-pressed=true] { color: var(--ink); border-color: var(--ink); background: rgba(var(--tint), .2); }
