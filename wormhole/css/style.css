@@ -41,26 +41,26 @@ button:focus-visible { outline: 1px solid var(--line); outline-offset: 4px; }
 #load { left: 50%; top: 50%; width: 132px; margin-left: -66px; height: 1px; background: rgba(var(--tint), .18); overflow: hidden; }
 #load i { position: absolute; inset: 0; background: var(--ink); transform-origin: 0 0; transform: scaleX(0); transition: transform .9s ease-out; }
 
-/* Title and pause: centred low in the frame, under the ship. */
+/* Title and pause: the name of the game at the top of the title screen, everything else centred low in the frame, under the ship. */
 #title, #resume { inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 11px; padding: 0 24px calc(var(--bottom) + 5vh); text-shadow: var(--halo); cursor: pointer; }
-#title::before { content: ""; position: absolute; inset: auto 0 0; height: 36%; background: linear-gradient(transparent, rgba(0, 0, 0, .5)); }
 @media (orientation: landscape) { #title, #resume { padding-bottom: calc(var(--bottom) + 1.5vh); } }
 #title > *, #resume > * { position: relative; }
 .name { font-size: clamp(38px, 7.5vmin + 14px, 92px); line-height: 1; letter-spacing: .09em; margin-right: -.09em; white-space: nowrap; }
-/* The title: STARS and COURSES at full size, the small words a quarter smaller. One line across the frame, or two on an upright screen. */
-#title { gap: 22px; }
+/* The title: STARS and COURSES at full size, the small words a quarter smaller. One line in the dark sky, or two on an upright screen. */
+#title { justify-content: space-between; padding-top: calc(var(--top) + 3.5vh); }
+#title::before { content: ""; position: absolute; inset: 0; background: linear-gradient(rgba(0, 0, 0, .5), transparent 32%, transparent 70%, rgba(0, 0, 0, .4)); }
 #title .name { display: flex; justify-content: center; align-items: baseline; gap: .21em; font-size: min(6.95vw, 13vh); letter-spacing: 0; margin: 0; }
 #title .name i { display: flex; align-items: baseline; gap: inherit; font-style: normal; transform: skewX(-10deg); }        /* the face has no italic of its own, so the line leans by hand */
 #title .name b, #title .name small { font-weight: 400; font-size: 1em; }
-#title .name small { font-size: .75em; }
-@media (orientation: portrait) { #title .name { flex-direction: column; align-items: center; gap: .1em; font-size: 15vw; } #title .name i { gap: .21em; } #title .name small { position: relative; top: -.286em; } }        /* there the small words hang from the top of the large ones */
+#title .name small { font-size: .75em; position: relative; top: -.286em; }        /* the small words hang from the top of the large ones */
+@media (orientation: portrait) { #title { padding-top: calc(var(--top) + 52px); } #title .name { flex-direction: column; align-items: center; gap: .1em; font-size: min(15vw, 11vh); } #title .name i { gap: .21em; } }
 /* The way in looks like a button and leans like the title, but the whole screen takes the tap. */
 .go { --tall: clamp(44px, 2vmin + 34px, 58px); isolation: isolate; display: block; height: var(--tall); line-height: calc(var(--tall) + .36em); padding: 0 2.3em 0 2.64em; font-size: clamp(11px, .5vmin + 8.5px, 14px); letter-spacing: .34em; white-space: nowrap; color: var(--ink); }
 .go::before { content: ""; position: absolute; z-index: -1; inset: 0; border: 1px solid rgba(var(--tint), .72); border-radius: 3px; background: linear-gradient(rgba(var(--tint), .17), rgba(var(--tint), .07)), rgba(4, 8, 10, .42); box-shadow: 0 0 16px rgba(var(--tint), .2), inset 0 0 12px rgba(var(--tint), .1); transform: skewX(-10deg); transition: opacity .5s, background-color .2s, border-color .2s, box-shadow .2s; }
 .go.typed:not(:has(.seen))::before { opacity: 0; }        /* the frame comes up with the first letter */
 @media (hover: hover) { .go:hover::before { background-color: rgba(var(--tint), .22); border-color: var(--ink); box-shadow: 0 0 22px rgba(var(--tint), .38), inset 0 0 12px rgba(var(--tint), .16); } }
 #title:active .go::before, #resume:active .go::before { background-color: rgba(var(--tint), .34); border-color: var(--ink); }
-@media (max-height: 480px) { #title, #resume { gap: 11px; padding-bottom: var(--bottom); } .go { --tall: 38px; } }
+@media (max-height: 480px) { #title, #resume { padding-bottom: var(--bottom); } .go { --tall: 38px; } }
 [data-state=title] .go { animation: breathe 4.5s ease-in-out infinite; }
 @keyframes breathe { 50% { opacity: .8; } }
 #title:focus-visible, #resume:focus-visible { outline: none; }
