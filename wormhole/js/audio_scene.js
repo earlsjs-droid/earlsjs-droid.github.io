@@ -16,7 +16,7 @@ export function createScene({ chain, voices, rnd, wantPlace }) {
 
   // Everything remembered between steps. c holds the last good value of every field of S.
   const c = { slow: 1, speed: 120, throttle: 0.55, boost: 0, brake: 0, yaw: 0, pitch: 0, roll: 0, heat: 0.1, tuck: 0, lights: 0, transit: 0, progress: 0, sunLevel: 1, enclosed: 0, distance: FAR, gateDistance: FAR, gate: 0, wall: FAR, auto: false };
-  let place = null, started = false, title = false, near = false, needed = '', crossed = false, pull = 0, hold = -1;
+  let place = null, started = false, title = false, near = false, needed = '', crossed = false, pull = 0, hold = -1, through = false;
   let gateAt = -9, boosting = false, boostAt = -9, spool = null, turning = 0, grown = 0, spin = 1, braking = false, roar = 0, thrust = 0.5, brakeRoar = 0, surge = 0;
   let lit = false, open = false, late = 0, hot = 0, warmth = 0, warmed = false, shade = 0, scrapeTill = -1, touched = -9, knock = 0;
   let radioDuck = 0, duckHold = -1, voiceUp = 0.4, loudTill = -1, bloom = 0, bloomed = false, buried = false, tuned = false, bar = 0, bars = -9, hailed = -1, coil = null, grip = null, holds = 0, wasOff = FAR, closing = 1, drift = 0, count = 1;
@@ -228,7 +228,8 @@ export function createScene({ chain, voices, rnd, wantPlace }) {
 
       const hush = c.auto ? 0.5 : 1, keep = hush * (1 - pull ** 0.8), close = c.enclosed, down = at < loudTill ? -6 : (S?.music === 'light' ? 2 : -1.5) * smooth(0.15, 0.85, roar), now = dB(down); set.music.to(now, at, now < set.music.value ? 0.07 : 0.3);
       L['hull.throat'].set(hush * pull ** 1.5, 1, at, 0.08);
-      chain.thicken((1 - c.slow) * 1.5, at);                       // slow motion: the air thickens
+      if (cross) through = true; else if (c.slow > 0.999) through = false;
+      chain.thicken((1 - c.slow) * 1.5, at, through);              // slow motion: the air thickens, and clears once the ship is through
       set.hull.to(keep * dB(2 * close - 3.5 * shade), at, 0.06); set.cabin.to(keep * dB(3 * close - 2.5 * shade - 1.5 * roar), at, 0.06); set.headset.to(keep * dB(-0.5 * shade), at, 0.05); set.room.to(1 - 0.35 * close, at, 0.15);
     },
   };

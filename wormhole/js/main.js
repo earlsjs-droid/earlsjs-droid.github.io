@@ -102,7 +102,8 @@ async function boot() {
     const s = flight.state, g = s.ship, id = s.shipPlace, place = places[id], p = ship.group.position, next = track.GATES[id][s.gate];
     if (place && id === s.camera.place) { heard.progress = place.progress; heard.enclosed = place.enclosed(p); heard.sunLevel = id === 'B' ? place.sunVisible(p) : place.sunLevel; }
     for (const k of ['throttle', 'boost', 'brake', 'yaw', 'pitch', 'roll', 'heat', 'tuck', 'lights']) heard[k] = g[k];
-    audio.update(dt, Object.assign(heard, { place: id, speed: s.speed * warp.rate(s), slow: warp.scale, transit: s.transit, distance: s.distance, gate: s.gate, gateDistance: next ? Math.hypot(...next.pos.map((v, i) => v - g.pos[i])) : null, auto: s.auto, events: s.events, music: music.level })); music.update(dt, heard);
+    const ear = warp.hearing(s);                                    // slow motion: metres of flight a real second, and real seconds to the crossing
+    audio.update(dt, Object.assign(heard, { place: id, speed: s.speed * ear.rate, away: ear.away, slow: warp.scale, transit: s.transit, distance: s.distance, gate: s.gate, gateDistance: next ? Math.hypot(...next.pos.map((v, i) => v - g.pos[i])) : null, auto: s.auto, events: s.events, music: music.level })); music.update(dt, heard);
   }
 
   // One frame of real time. Near a throat the flight and the picture are given less of it (warp.js); the lettering and the sound keep real time.

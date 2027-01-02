@@ -6,24 +6,30 @@
 // drawn here takes Phi = 0, as the film's did, so strictly it has no such effect: the slowing is the film's licence, in the spirit of
 // what a heavier mouth would do. It is only a scale on the time the page hands to the flight and the pictures, never a change to the
 // flight model, so a flight at normal speed is exactly what it was.
+//
+// The ramp is set by time, not distance: it begins when the camera is so many seconds of flight from the throat, however fast it comes.
+// A slow ship is then slowed for as short a while as a fast one, and every crossing costs about a second of real time.
 import { WH } from './config.js';
 import { mouthAngle } from './wormhole_math.js';
 
 export const SLOW = 1 / 3;                                // the slowest: a third of real time
-const NEAR = { from: 110, to: 35 };                       // the camera's proper distance from the throat over which time slows on the way in, metres
+const RAMP = { from: 0.55, to: 0.12 };                     // seconds of flight between the camera and the throat over which time slows on the way in
 const HOLD = 0.3, BACK = 1;                               // real seconds at the slowest once the camera is through, and of the ramp back to speed
-const ARM = 17;                                           // metres the camera hangs behind the ship, about: the ship is through that much sooner
+const CLOSING = { least: 20, tau: 0.06 };                 // m/s: the slowest approach counted, so a ship drifting near the mouth is not frozen; seconds of smoothing
+const PUSH = { within: WH.a + 6, speed: 75 };             // the throat carries a slow ship through its last metres at about this speed (flight.js THROAT)
 const DOLLY = { from: 260, to: 45, most: 1.35, calm: 1.1, widest: 88 };         // widening by the tangent of the half angle, and its limit in degrees
 const RIPPLE = { seconds: 1, reach: 1.4, size: 0.032, calm: 0.25 };           // frame heights
 const FRINGE = { rim: 0.0042, far: 0.0012, all: 0.006 };                       // how far apart red and blue fall, frame heights
 
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v)), smooth = (a, b, v) => { const t = clamp((v - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
-const slowing = (l) => 1 - (1 - SLOW) * smooth(NEAR.from, NEAR.to, l);          // time scale on the way in, by the camera's distance
+const slowing = (eta) => 1 - (1 - SLOW) * smooth(RAMP.from, RAMP.to, eta);      // time scale on the way in, by the camera's seconds of flight from the throat
 
 export function createWarp() {
-  // dive: the camera is closing on a throat; since: real seconds since it came out of one (Infinity: not lately).
-  let scale = 1, clock = 0, paced = false, dive = false, least = Infinity, since = Infinity, calm = false, was = null;
+  // dive: the camera is closing on a throat; since: real seconds since it came out of one (Infinity: not lately); closing: how fast the
+  // camera's distance from the throat shrinks, metres a second of flight.
+  let scale = 1, clock = 0, paced = false, dive = false, least = Infinity, since = Infinity, calm = false, was = null, closing = null;
   const quiet = () => { dive = false; least = Infinity; since = Infinity; scale = 1; };
+  const eta = (l) => l / Math.max(closing ?? 0, CLOSING.least);
 
   // How a dive and a crossing go, once a frame, with the real time that has passed: returns the time scale for the flight and the picture.
   // softly: the player asked for reduced motion; the dolly zoom and the ripple are kept small.
@@ -31,16 +37,18 @@ export function createWarp() {
     const c = s.camera, l = c.l; calm = !!softly; paced = true; if (!(dt > 0)) return scale; clock += dt;
     // Through a throat, or put down somewhere else. Far from both mouths the camera may change the one it counts from, which is no move.
     const moved = was && (c.place !== was.place ? !(was.l < 60 && l < 60) : c.mouth !== was.mouth ? Math.min(l, was.l) < 250 : Math.abs(l - was.l) > 80);
-    if (moved) quiet();
-    else if (was && c.place !== was.place) { dive = false; since = 0; }
+    if (moved || !was) { quiet(); closing = s.speed; }
+    else if (c.place !== was.place) { dive = false; since = 0; }
     else {
       since += dt; if (l < least) least = l;
-      if (!dive && since > HOLD + BACK && was && l < was.l && l < 700) { dive = true; least = l; }
+      const flown = s.time - was.time; if (flown > 1e-5) closing += ((was.l - l) / flown - closing) * (1 - Math.exp(-flown / CLOSING.tau)); else if (!Number.isFinite(flown)) closing = s.speed;
+      if (!dive && since > HOLD + BACK && l < was.l && l < 700) { dive = true; least = l; }
       if (dive && (l > least + 15 || l > 720)) dive = false;                  // turned away
     }
-    was = { place: c.place, mouth: c.mouth, l };
-    const goal = since < HOLD + BACK ? SLOW + (1 - SLOW) * smooth(HOLD, HOLD + BACK, since) : dive ? slowing(l) : 1;
+    was = { place: c.place, mouth: c.mouth, l, time: s.time };
+    const goal = since < HOLD + BACK ? SLOW + (1 - SLOW) * smooth(HOLD, HOLD + BACK, since) : dive ? slowing(eta(l)) : 1;
     scale = goal < scale ? goal : scale + (goal - scale) * (1 - Math.exp(-dt / (dive || since < HOLD + BACK ? 0.02 : 0.3)));
+    if (scale > 0.999 && goal === 1) scale = 1;                                // back at speed, exactly: the sound opens all the way
     return scale;
   }
 
@@ -59,13 +67,18 @@ export function createWarp() {
       return Math.max(fov, Math.min(DOLLY.widest, (360 / Math.PI) * Math.atan(t)));
     },
 
-    // Metres of flight a real second, against metres a flight second: what the sound has to count by. While diving, the slowing still
-    // to come is counted in, so that what is timed to the ship's crossing (the music's stop, the tape pull) lands on it in real time.
-    rate(s) {
-      if (!dive || s.shipPlace !== s.camera.place) return scale;
-      const l = s.ship.l ?? s.camera.l, v = Math.max(1, s.speed); if (!(l > 0) || l > 700) return scale;
-      let real = 0; const n = 24; for (let i = 0; i < n; i++) { const x = ((i + 0.5) / n) * l; real += l / n / (v * slowing(x + ARM)); }
-      return l / v / real;
+    // What the sound has to count by. rate: metres of flight a real second, against metres a flight second. away: real seconds until the
+    // ship itself crosses, while the camera dives (else null). The ship's way in is walked in short steps with the slowing it will meet,
+    // and the push the throat gives a slow ship at the end, so that what is timed to the crossing (the music's stop, the tape pull)
+    // lands on it in real time at any speed. Far out the rate comes in gently, so the engines do not lurch at the start of a dive.
+    hearing(s) {
+      const out = { rate: scale, away: null }, ls = s.ship?.l, arm = Math.max(0, s.camera.l - ls);
+      // Not once the ship is through, nor in the frame the camera follows it, before pace() has seen that: the next place has no crossing near.
+      if (!dive || s.shipPlace !== s.camera.place || s.camera.place !== was?.place || !(ls >= 0)) return out;
+      const v = Math.max(closing ?? 0, CLOSING.least), n = 32; let flight = 0, real = 0;
+      for (let i = 0; i < n; i++) { const x = ((i + 0.5) / n) * ls, u = x < PUSH.within ? Math.max(v, PUSH.speed) : v, f = ls / n / u; flight += f; real += f / slowing((x + arm) / u); }
+      out.rate = scale + ((flight / real) - scale) * smooth(4, 2.5, flight); out.away = real;
+      return out;
     },
 
     // What the last pass of the picture needs: where the bubble is, in frame heights about its centre, and how strongly the glass splits

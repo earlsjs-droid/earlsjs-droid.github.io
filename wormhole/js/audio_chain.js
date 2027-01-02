@@ -53,10 +53,12 @@ export function createChain(ctx, seed) {
       master: follow(master.gain, 0), music: follow(music.gain, 1), hull: follow(hull.gain, 1), open: follow(engine.frequency, 900), cabin: follow(cabin.gain, 1), room: follow(back.gain, 1),
       headset: follow(headset.gain, 1), tone: follow(tone.frequency, 3400), wobble: follow(wobble.gain, 0.001), hiss: follow(hiss.gain, 0),
     },
-    // How thick the air is, 0 (not at all) to 1 (about 500 Hz and up are gone). Back at 0 the filter is set to the very top, where it is none.
-    thicken(amount, at) {
-      const k = Math.min(1, Math.max(0, amount)); if (Math.abs(k - thickness) < 0.01 && (k > 0 || thickness === 0)) return; thickness = k; const f = thick.frequency; f.cancelScheduledValues(at);
-      if (k > 0) f.setTargetAtTime(top * (500 / top) ** k, at, 0.04); else { f.setTargetAtTime(top, at, 0.06); f.setValueAtTime(top, at + 0.5); }
+    // How thick the air is, 0 (not at all) to 1 (about 500 Hz and up are gone). Below a hundredth it is none: the filter goes back to the very
+    // top and stays there. through: the ship is out of the throat; the air clears at once, so that the next place's music opens with its
+    // first bar whole, while the ship's sounds stay slowed until time comes back. One filter for both: the graph gains a single node.
+    thicken(amount, at, through = false) {
+      const k = through || amount < 0.01 ? 0 : Math.min(1, amount), f = thick.frequency; if (Math.abs(k - thickness) < 0.01 && (k > 0 || thickness === 0)) return; thickness = k; f.cancelScheduledValues(at);
+      if (k > 0) f.setTargetAtTime(top * (500 / top) ** k, at, 0.04); else { f.setTargetAtTime(top, at, 0.05); f.setValueAtTime(top, at + 0.4); }
     },
     // One short gap in the radio, written down whole.
     gap(at, seconds, depth) { drop.gain.setTargetAtTime(depth / ride, at, 0.004); drop.gain.setTargetAtTime(1 / ride, at + seconds, 0.011); },

@@ -214,7 +214,7 @@ export function createPipeline({ renderer, tier, assets }) {
       c = pow(max(c, 0.0), vec3(1.22)); l = dot(c, vec3(0.2126, 0.7152, 0.0722)); c = l + (c - l) * 1.22;
       return pow(max(outM * c, 0.0), vec3(2.2));
     }
-    float unshipped(vec4 s, float v, float here) { return mix(v, here, uShip * clamp(s.a, 0.0, 1.0)); }      // a sample that lands on the hull gives back the pixel unmoved: the hull is not bent
+    float hull(vec4 s) { return uShip * smoothstep(0.0, 0.05, s.a); }      // a sample that touches the hull at all: a soft edge half mixed in would leave a ghost outline
     vec3 enc(vec3 c) { return mix(c * 12.92, 1.055 * pow(max(c, 0.0), vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c)); }
     #ifdef SHUTTER
     float nearness(vec2 uv) { return max(uInv.x - uInv.y * textureLod(tDepth, uv, 0.0).r, 0.0); }      // 1 / distance, 0 for the sky
@@ -226,10 +226,15 @@ export function createPipeline({ renderer, tier, assets }) {
     #endif
     void main() {
       vec2 q = vUv - 0.5, A = vec2(uRes.x / uRes.y, 1.0), at = vUv; float edge = dot(q * A, q * A) / dot(0.5 * A, 0.5 * A);      // 0 in the centre, 1 in the corners
+      vec4 m = texture(tColor, vUv); float ship = uShip * clamp(m.a, 0.0, 1.0);
       if (uRipple.y > 0.0) {                                     // coming out of a throat: a ring of refraction sweeps out across the frame
-        vec2 p = q * A; float r = length(p), d = (r - uRipple.x) / ${num(RING)}; at -= p / max(r, 1e-4) * uRipple.y * d * exp(-d * d) / A;
+        vec2 p = q * A; float r = length(p), d = (r - uRipple.x) / ${num(RING)};
+        if (abs(d) < 3.0 && ship < 0.99) {                        // the hull in front is not bent, as the colour below leaves it alone, and nothing is bent onto it
+          vec2 bent = vUv - p / max(r, 1e-4) * uRipple.y * d * exp(-d * d) / A; vec4 b = texture(tColor, bent); float keep = max(ship, hull(b));
+          at = mix(bent, vUv, keep); m = mix(b, m, keep);
+        }
       }
-      vec4 m = texture(tColor, at); float ship = uShip * clamp(m.a, 0.0, 1.0); vec3 c = m.rgb;
+      vec3 c = m.rgb;
       if (ship < 0.99) {
         float noise = texelFetch(tGrain, (ivec2(gl_FragCoord.xy) + ivec2(uShake * 256.0)) & 255, 0).a;
         vec2 v = vec2(0.0); float grow = edge * edge, soft = 0.0011 * grow;                                            // the lens is a little softer towards the corners
@@ -254,13 +259,20 @@ export function createPipeline({ renderer, tier, assets }) {
           }
           c = mix(sum / wt, c, smoothstep(0.0, 0.5, ship));
         }
-        // Gravity bends every colour alike; the glass does not. Where the lens bends hardest, at the rim and all over in the throat, red
-        // falls a little outside and blue a little inside, about the bubble's centre. The ship in front is left out of it.
+        // Gravity bends every colour alike; the glass does not. Where the lens bends hardest, at the rim and all over in the throat, the light
+        // fans out into a short spectrum about the bubble's centre, red outermost and blue innermost. Each pixel reads FRINGE points along
+        // it, moved on by the grain's noise, so that the band is continuous, as a spectrum is, and not three copies in three colours. Under
+        // a third of a pixel there is nothing to see, and most of the frame stops there. The ship in front is left out of it.
         if (uWarp.y + uWarp.z > 0.0) {
-          vec2 d = (at - uWarpAt) * A; float r = length(d), e = (r - uWarp.x) / (0.14 * uWarp.x + 0.02);
-          vec2 off = d / max(r, 1e-4) * (uWarp.y * exp(-e * e) + uWarp.z * min(r, 1.0)) / A;
-          vec4 r1 = texture(tColor, at - off * 0.45), r2 = texture(tColor, at - off), b1 = texture(tColor, at + off * 0.45), b2 = texture(tColor, at + off);      // each spread a little, as a spectrum is
-          c.r += ((unshipped(r1, r1.r, m.r) + unshipped(r2, r2.r, m.r)) * 0.5 - m.r) * (1.0 - ship); c.b += ((unshipped(b1, b1.b, m.b) + unshipped(b2, b2.b, m.b)) * 0.5 - m.b) * (1.0 - ship);
+          vec2 d = (at - uWarpAt) * A; float r = length(d), e = (r - uWarp.x) / (0.14 * uWarp.x + 0.02), spread = uWarp.y * exp(-e * e) + uWarp.z * min(r, 1.0);
+          if (spread * uRes.y > 0.35) {
+            vec2 off = d / max(r, 1e-4) * spread / A; vec3 sum = vec3(0.0), wt = vec3(1e-5);
+            for (int i = 0; i < FRINGE; i++) {
+              float t = (float(i) + noise) / float(FRINGE); vec4 s = texture(tColor, at + off * (2.0 * t - 1.0));          // t: 0 red .. 1 blue
+              vec3 w = clamp(vec3(1.0 - 1.5 * t, 1.0 - 3.0 * abs(t - 0.5), 1.5 * t - 0.5), 0.0, 1.0); sum += mix(s.rgb, m.rgb, hull(s)) * w; wt += w;
+            }
+            c += (sum / wt - m.rgb) * (1.0 - ship);
+          }
         }
       }
       vec3 glow = texture(tBloom, at).rgb;
@@ -272,7 +284,7 @@ export function createPipeline({ renderer, tier, assets }) {
       c += n3 * sqrt(c * 0.00055 * uExposure + 5e-7 * uExposure * uExposure);
       vec3 d = enc(agx(c)) + (g.a - 0.5) / 255.0;
       o = vec4(d * (1.0 - uFade), 1.0);
-    }`, { defines: low ? { TAPS: 4 } : { TAPS: tier.name === 'high' ? 14 : 8, LOOK: tier.name === 'high' ? 9 : 6, SHUTTER: 1 } });
+    }`, { defines: low ? { TAPS: 4, FRINGE: 3 } : { TAPS: tier.name === 'high' ? 14 : 8, LOOK: tier.name === 'high' ? 9 : 6, SHUTTER: 1, FRINGE: tier.name === 'high' ? 5 : 4 } });
 
   // ------------------------------------------------------------ how the camera moved since the last picture
   const last = { time: NaN, place: null, world: new THREE.Matrix4(), tan: new THREE.Vector2(1, 1) }, rel = new THREE.Matrix4(), tan = new THREE.Vector2();
